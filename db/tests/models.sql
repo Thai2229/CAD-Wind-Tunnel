@@ -1,7 +1,7 @@
 -- Tests for db/migrations/0001_models.sql. Needs a scratch database with the migration applied.
 -- Run: psql -v ON_ERROR_STOP=1 -f db/tests/models.sql "<connection string of a throwaway database>"
 -- Everything happens in one transaction that is rolled back. Any failed check aborts with an error.
--- Not covered here: the concurrent-insert race (needs two committing sessions).
+-- The concurrent-insert race needs committing sessions, so it lives in db/tests/race.sh.
 \o /dev/null
 begin;
 
@@ -31,6 +31,25 @@ select pg_temp.ins('ua');
 select pg_temp.ins('ub');
 do $$ begin assert (select count(*) from models where user_id = 'ua') = 5, 'ua should have 5'; end $$;
 
+-- deleting a pending, ready or failed row frees a slot; a pending row counts toward the cap
+create temp table d as select pg_temp.ins('uf') as p, pg_temp.ins('uf') as r, pg_temp.ins('uf') as f, pg_temp.ins('uf') as x1, pg_temp.ins('uf') as x2;
+update models set status = 'ready', uploaded_at = now() where id in (select r from d);
+update models set status = 'failed' where id in (select f from d);
+select pg_temp.fails($$select pg_temp.ins('uf')$$, 'model limit');
+delete from models where id in (select p from d);
+select pg_temp.ins('uf');
+select pg_temp.fails($$select pg_temp.ins('uf')$$, 'model limit');
+delete from models where id in (select r from d);
+select pg_temp.ins('uf');
+select pg_temp.fails($$select pg_temp.ins('uf')$$, 'model limit');
+delete from models where id in (select f from d);
+select pg_temp.ins('uf');
+select pg_temp.fails($$select pg_temp.ins('uf')$$, 'model limit');
+create temp table g as select pg_temp.ins('ug') as id from generate_series(1, 4);
+update models set status = 'ready', uploaded_at = now() where id in (select id from g);
+select pg_temp.ins('ug');  -- 4 ready + 1 pending = 5
+select pg_temp.fails($$select pg_temp.ins('ug')$$, 'model limit');
+
 -- immutable columns and status transitions
 create temp table t as select pg_temp.ins('uc') as id, pg_temp.ins('uc') as id2, pg_temp.ins('uc') as id3;
 select pg_temp.fails(format($$update models set user_id = 'x' where id = %L$$, id), 'cannot be changed') from t;
@@ -57,12 +76,28 @@ select pg_temp.fails(format($$update models set uploaded_at = null where id = %L
 update models set status = 'ready' where id = (select id from t2);  -- allowed: uploaded_at already set, unchanged
 update models set status = 'failed', uploaded_at = null where id = (select id2 from t2);  -- failed with null stays fine
 
--- rename and unit change work and bump updated_at (now() is frozen inside a transaction, so backdate first)
+-- rename and unit change work and bump updated_at. now() is frozen inside a transaction, and the touch
+-- trigger overwrites any manual value, so disable only that trigger to backdate.
+alter table models disable trigger models_b_touch;
 update models set updated_at = '2000-01-01' where id = (select id3 from t);
+alter table models enable trigger models_b_touch;
+do $$ begin assert (select updated_at = '2000-01-01' from models where id = (select id3 from t)), 'backdate failed'; end $$;
 update models set name = 'renamed', unit = 'in' where id = (select id3 from t);
 do $$ begin
-  assert (select name = 'renamed' and unit = 'in' and updated_at > '2000-01-02' from models where id = (select id3 from t)), 'rename/unit/updated_at';
+  assert (select name = 'renamed' and unit = 'in' and updated_at = now() from models where id = (select id3 from t)), 'rename/unit/updated_at';
 end $$;
+-- a manually set updated_at is overridden by the trigger
+update models set updated_at = '2000-01-01' where id = (select id3 from t);
+do $$ begin assert (select updated_at = now() from models where id = (select id3 from t)), 'manual updated_at not overridden'; end $$;
+-- guard fires before touch (name order), and a rejected update leaves updated_at unchanged
+do $$ begin
+  assert (select array_agg(tgname::text order by tgname) from pg_trigger where tgrelid = 'models'::regclass and tgname in ('models_a_guard', 'models_b_touch')) = array['models_a_guard', 'models_b_touch'], 'trigger order';
+end $$;
+alter table models disable trigger models_b_touch;
+update models set updated_at = '2000-01-01' where id = (select id3 from t);
+alter table models enable trigger models_b_touch;
+select pg_temp.fails(format($$update models set user_id = 'x' where id = %L$$, id3), 'cannot be changed') from t;
+do $$ begin assert (select updated_at = '2000-01-01' from models where id = (select id3 from t)), 'rejected update touched updated_at'; end $$;
 select pg_temp.fails(format($$update models set unit = 'ft' where id = %L$$, id3), 'unit') from t;
 select pg_temp.fails(format($$update models set name = '' where id = %L$$, id3), 'name') from t;
 

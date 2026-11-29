@@ -71,11 +71,11 @@ Neon provides shared Google credentials so sign-in works with no Google setup. T
 
 `models` has one row per saved file: owner, name, extension, size, unit, the S3 key, a status of `pending`, `ready` or `failed`, and created and updated times. The database enforces the rules itself, so a bug in the API cannot break them:
 
-- At most 5 rows per user, counting `pending` rows. A trigger takes a per-user advisory lock before counting, so two simultaneous saves cannot both take the last slot. This was tested with 30 rounds of two parallel sessions racing for the 5th slot, and exactly one won every time. The number 5 lives in one function, `models_enforce_limit()`.
-- On update only `name` and `unit` can change. The owner, extension, size, storage key and id are fixed, and the status can only move from `pending` to `ready` or `failed`, never back.
+- At most 5 rows per user, counting `pending` rows. A trigger takes a per-user advisory lock before counting, so two simultaneous saves cannot both take the last slot. `db/tests/race.sh` runs two parallel sessions racing for the 5th slot over many rounds, and exactly one should win each time. The number 5 lives in one function, `models_enforce_limit()`.
+- The owner, extension, size, storage key, id and creation time can never change. The status can only move from `pending` to `ready` or `failed`, never back, and the upload time can be set once and never changed. Besides those two completion fields, only `name` and `unit` can be edited, and the edit route accepts nothing else.
 - The file size caps (50 MB, 20 MB for STEP and IGES), the extension and unit lists, and the rule that a storage key is built from the owner, the row id and the extension.
 
-`db/tests/models.sql` checks these rules and can be rerun against any throwaway database. `user_id` is text, not a foreign key, so the migration runs on a branch where Neon Auth is not on yet. The API removes a user's rows itself when an account is deleted.
+`db/tests/models.sql` checks these rules and can be rerun against any throwaway database. A bulk insert of 6 rows for one user also fails with nothing stored, because the count sees the earlier rows of the same statement. `user_id` is text, not a foreign key, so the migration runs on a branch where Neon Auth is not on yet. The API removes a user's rows itself when an account is deleted.
 
 Row level security through Neon's Data API is possible later. For now the API checks ownership on every query (`where user_id = <sub from the verified token>`), which is simpler to test.
 
