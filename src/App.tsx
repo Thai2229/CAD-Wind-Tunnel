@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState, type DragEvent } from 'react'
 import { TURNTABLE_TOP } from './lib/tunnel'
 import { TunnelScene } from './components/TunnelScene'
 import { ControlPanel, type Readouts } from './components/ControlPanel'
@@ -9,6 +9,9 @@ import { loadModel, suggestedUnit, type LoadedModel } from './lib/loadModel'
 import { validateUpload } from './lib/validateUpload'
 import { cx } from './lib/cx'
 import './App.css'
+
+// The account UI (and the auth SDK) is only loaded when this build has an Auth URL.
+const AccountPanel = lazy(() => import('./components/AccountPanel'))
 
 // No model: a negligible obstacle far from the flow gives uniform straight streams.
 const NO_OBSTACLE: Obstacle = { center: [0, -100, 0], halfExtents: [0.01, 0.01, 0.01] }
@@ -97,6 +100,15 @@ export default function App() {
     }
   }
 
+  let account = null
+  if (import.meta.env.VITE_NEON_AUTH_URL) {
+    account = (
+      <Suspense fallback={null}>
+        <AccountPanel />
+      </Suspense>
+    )
+  }
+
   return (
     <div className="app">
       <main
@@ -138,6 +150,7 @@ export default function App() {
         />
       </main>
       <ControlPanel
+        account={account}
         fileName={model && model.name}
         onRemove={() => {
           requestId.current += 1
