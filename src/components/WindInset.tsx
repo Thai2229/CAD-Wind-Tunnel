@@ -1,6 +1,6 @@
 import type { Vec3 } from '../lib/flowField'
 
-type DialProps = { title: string; w: number; h: number; angle: number }
+type DialProps = { title: string; label: string; w: number; h: number; angle: number }
 
 const SIZE = 120
 const HEIGHT = 132
@@ -9,14 +9,14 @@ const MAX_SIDE = 62
 
 // One mini dial: a fixed wind arrow from the left and the model's outline turned by the angle (degrees).
 // Screen y points down, so a positive three.js rotation (counter-clockwise seen from above or the side) is rotate(-angle).
-function Dial({ title, w, h, angle }: DialProps) {
+function Dial({ title, label, w, h, angle }: DialProps) {
   const scale = MAX_SIDE / Math.max(w, h, 1e-9)
   const rw = Math.max(w * scale, 3)
   const rh = Math.max(h * scale, 3)
   const c = SIZE / 2
   const cy = CY
   return (
-    <svg viewBox={`0 0 ${SIZE} ${HEIGHT}`} className="wind-dial" role="img" aria-label={title}>
+    <svg viewBox={`0 0 ${SIZE} ${HEIGHT}`} className="wind-dial" role="img" aria-label={label}>
       <circle cx={c} cy={cy} r="54" fill="none" stroke="var(--line)" strokeWidth="1" />
       <line x1={c} y1="4" x2={c} y2="10" stroke="var(--muted)" strokeWidth="1" />
       <line x1="8" y1="24" x2="44" y2="24" stroke="var(--accent)" strokeWidth="1.5" />
@@ -41,8 +41,8 @@ export function WindInset({ azimuth, elevation, proportions }: Props) {
   return (
     <figure className="wind-inset">
       <div className="wind-dials">
-        <Dial title="Top view" w={p[0]} h={p[2]} angle={azimuth} />
-        <Dial title="Side view" w={p[0]} h={p[1]} angle={elevation} />
+        <Dial title="Top view" label={`Top view, model turned ${Math.round(azimuth)} degrees`} w={p[0]} h={p[2]} angle={azimuth} />
+        <Dial title="Side view" label={`Side view, model tilted ${Math.round(elevation)} degrees`} w={p[0]} h={p[1]} angle={elevation} />
       </div>
       <figcaption className="hint">
         Model turned {Math.round(azimuth)} degrees, tilted {Math.round(elevation)} degrees
