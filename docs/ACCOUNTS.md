@@ -1,6 +1,18 @@
 # Accounts and saved models
 
-This is the design for letting people sign in, save models and reopen past runs. Nothing here is built yet beyond the database schema in `db/migrations/0001_models_and_runs.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
+This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are built. Saving models is not, beyond the database schema in `db/migrations/0001_models.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## Scope
+
+The product is deliberately small. A signed-in user can:
+
+- test one model at a time in the tunnel, as anyone can
+- keep up to 5 saved models
+- switch between them, which loads the chosen file into the tunnel in place of the current one
+- rename a model and change its unit
+- delete a model, which frees a slot for a new one
+
+That is all. There are no saved test settings, no sharing by link and no expiry. Changing the file itself means deleting the model and adding a new one. Wind direction is a separate feature that does not depend on accounts.
 
 ## What stays the same
 
@@ -57,7 +69,13 @@ Neon provides shared Google credentials so sign-in works with no Google setup. T
 
 ## Tables
 
-`models` has one row per saved file: owner, name, extension, size, unit, the S3 key and a status of `pending`, `ready` or `failed`. `runs` holds saved test conditions (wind speed, yaw, Cd) for a model and is deleted with it. `user_id` is text, not a foreign key, so the migration runs on a branch where Neon Auth is not on yet. The API removes a user's rows itself when an account is deleted.
+`models` has one row per saved file: owner, name, extension, size, unit, the S3 key, a status of `pending`, `ready` or `failed`, and created and updated times. The database enforces the rules itself, so a bug in the API cannot break them:
+
+- At most 5 rows per user, counting `pending` rows. A trigger takes a per-user advisory lock before counting, so two simultaneous saves cannot both take the last slot. This was tested with 30 rounds of two parallel sessions racing for the 5th slot, and exactly one won every time. The number 5 lives in one function, `models_enforce_limit()`.
+- On update only `name` and `unit` can change. The owner, extension, size, storage key and id are fixed, and the status can only move from `pending` to `ready` or `failed`, never back.
+- The file size caps (50 MB, 20 MB for STEP and IGES), the extension and unit lists, and the rule that a storage key is built from the owner, the row id and the extension.
+
+`db/tests/models.sql` checks these rules and can be rerun against any throwaway database. `user_id` is text, not a foreign key, so the migration runs on a branch where Neon Auth is not on yet. The API removes a user's rows itself when an account is deleted.
 
 Row level security through Neon's Data API is possible later. For now the API checks ownership on every query (`where user_id = <sub from the verified token>`), which is simpler to test.
 
@@ -74,7 +92,11 @@ Pending rows older than a day with no upload are cleaned up by a scheduled job.
 
 Opening a saved model: `GET /api/models` lists the user's rows. `GET /api/models/<id>/file` checks ownership and returns a short-lived presigned download URL. The browser fetches it and loads the file through the same loader as a dropped file, so the size, vertex and URL protections still apply.
 
-Deleting a model removes the S3 object and the row. Deleting an account removes all of a user's rows and objects.
+Editing a model: `PATCH /api/models/<id>` accepts a new `name` and `unit` only, after the ownership check. Any other field in the body is rejected.
+
+Deleting a model removes the S3 object and the row, which frees a slot. The same route also removes a stuck `pending` row, so a failed upload never locks a user at 5. Deleting an account removes all of a user's rows and objects.
+
+At 5 models the Save button is disabled with a short message to delete one first. The API still returns a clear error if the database refuses an insert, because the screen can be out of date.
 
 ## Changes to the site's security settings
 
@@ -84,10 +106,9 @@ Deleting a model removes the S3 object and the row. Deleting an account removes 
 
 ## Open decisions
 
-- Do saved models expire? A lifecycle rule on the bucket is cheap and keeps storage cost bounded. Suggested: keep them until the user deletes them.
-- Sharing a model by link is out of scope for the first version and needs its own security review.
+- None for the first version. Models are kept until the user deletes them, and sharing by link is out of scope.
 
-The per-user limits are not optional. They are the abuse and cost control for S3, so they are enforced, not just displayed: 20 models, 500 MB in total and at most 5 pending uploads per user at launch. The numbers can change, but the limits must exist.
+The 5-model limit is not optional. It is the abuse and cost control for S3, so it is enforced in the database and not just shown on screen. With the 50 MB file cap (20 MB for STEP and IGES) one user can hold at most 250 MB. Rate limits on the API still apply.
 
 ## Requirements to carry into the build
 
@@ -108,7 +129,7 @@ A security review of this design listed what the build must do. The schema alrea
 ### Ownership on every route
 
 - `user_id` always comes from the verified token and the row id from the path, never from the body. Validate the id as a UUID before querying.
-- Apply one shared ownership helper to every route: complete, file download, delete and every runs route. `runs` has no `user_id`, so its queries join `models` and filter on `models.user_id`.
+- Apply one shared ownership helper to every route: complete, file download, edit and delete.
 - Return 404, not 403, for a row that is missing or belongs to someone else.
 - Write a test that user B gets 404 on every one of user A's routes.
 
@@ -118,7 +139,7 @@ A security review of this design listed what the build must do. The schema alrea
 - Expiry of 60 to 300 seconds, one upload URL per pending row, and never a new one for a row that is already `ready`. Use `If-None-Match: *` on the write so an existing object is never overwritten.
 - At `complete`, trust nothing from the client. Run a HEAD on the server-derived key and compare the length and content type to the row. Fetch the first few hundred bytes and sniff them: `glTF` for GLB, `ply` for PLY, `ISO-10303-21` for STEP. If it fails, mark the row `failed` and delete the object.
 - Update with `where id = $1 and user_id = $2 and status = 'pending'` and treat zero rows as an error. `ready` and `failed` are final.
-- Check the quotas in the same transaction as the insert, serialized per user with `pg_advisory_xact_lock(hashtext(user_id))`. Without that, two parallel requests can both pass the count check. Count pending rows too.
+- The 5-model limit is enforced by a database trigger that takes a per-user advisory lock, so the API does not need its own count to be race-safe. It may check the count first only to give a friendlier error. Pending rows count toward the 5.
 - Validate the body against a strict schema that rejects unknown fields. Take the extension and unit from the allowlists. Strip control characters, path separators and right-to-left overrides from the name, cap its length, and always escape it when shown.
 
 ### Bucket and downloads
