@@ -7,7 +7,7 @@ A website where someone uploads a 3D/CAD model and watches it sit in a virtual w
 - Test section: a long rectangular chamber with glass walls, a floor turntable the model sits on, and a contraction cone upstream. We render this as a translucent box with a grid floor and a turntable.
 - Smoke visualization: smoke rakes release thin streams in front of the model so you can see the air split and curl around it. We draw streamlines and moving particles.
 - Pressure-sensitive paint / CFD heat maps: red where air hits hard (high pressure), blue where it speeds up (low pressure). We color the model's surface the same way.
-- Control room panel: airspeed, yaw angle on the turntable, and a balance readout (drag force). We put these in a side panel.
+- Control room panel: airspeed, wind direction (azimuth and elevation, by turning the model), and a balance readout (drag force). We put these in a side panel.
 
 ## Physics scope
 
@@ -21,7 +21,7 @@ Real wind tunnel results need computational fluid dynamics (CFD), which is far t
 3. Tunnel scene: glass test section, floor, turntable, model auto-centered and scaled to fit.
 4. Flow visualization: smoke streamlines and animated particles from potential flow around the fitted ellipsoid.
 5. Pressure map on the model surface.
-6. Control panel: wind speed, yaw angle, model units (mm / cm / m / in), drag coefficient guess; readouts for frontal area, dynamic pressure and estimated drag force.
+6. Control panel: wind speed, wind direction (azimuth and elevation), model units (mm / cm / m / in), drag coefficient guess; readouts for frontal area, dynamic pressure and estimated drag force.
 7. Tests for the pure logic (upload validation, flow field, pressure, drag math).
 
 ### Phase 2: real CAD formats
@@ -37,7 +37,7 @@ Real wind tunnel results need computational fluid dynamics (CFD), which is far t
 ### Phase 4: accounts and storage
 - Sign-in with Neon Auth. Email sign-up and sign-in are built; Google comes later.
 - Up to 5 saved models per signed-in user, stored in Amazon S3 with presigned URLs, so files never pass through our API. Users can switch between them, rename them, change their unit and delete them. Nothing else is saved.
-- Wind direction control (a full 360 degree turn plus tilt). It does not depend on accounts.
+- Done: wind direction control (a full 360 degree turn plus tilt). It is implemented by turning the model like a real tunnel turntable and mount, with the wind fixed along +X. The flow model is the same approximation, and it does not capture high-angle effects such as stall or vortex shedding. It does not depend on accounts.
 - The design is in [ACCOUNTS.md](ACCOUNTS.md). The tunnel keeps working without an account.
 
 ## Open questions

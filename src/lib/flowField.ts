@@ -77,7 +77,9 @@ export function wakeFactor(point: Vec3, obstacle: Obstacle): number {
   if (!(d > 0)) return 0
   const dy = (point[1] - obstacle.center[1]) / (hy + 0.15 * d)
   const dz = (point[2] - obstacle.center[2]) / (hz + 0.15 * d)
-  return Math.exp(-2 * (dy * dy + dz * dz)) / (1 + d / (3 * hx))
+  // the wake length follows the body's largest half extent, so a flat plate turned broadside still has a wake
+  const hMax = Math.max(hx, hy, hz)
+  return Math.exp(-2 * (dy * dy + dz * dz)) / (1 + d / (3 * hMax))
 }
 
 export function applyWake(v: Vec3, factor: number, out?: Vec3): Vec3 {

@@ -356,6 +356,87 @@ describe('wakeFactor', () => {
     }
     expect(Number.isFinite(wakeFactor([1e-9, 0, 0], obstacle))).toBe(true)
   })
+
+  describe('decay length follows the largest half extent', () => {
+    // mirrors the clamp in the implementation: minH = max(1e-3 * largest, 1e-6)
+    const clamped = (e: Vec3): Vec3 => {
+      const minH = Math.max(1e-3 * Math.max(e[0], e[1], e[2]), 1e-6)
+      return [Math.max(e[0], minH), Math.max(e[1], minH), Math.max(e[2], minH)]
+    }
+    const closedForm = (e: Vec3, d: number, dy: number, dz: number, decayHalf: number) => {
+      const [, hy, hz] = clamped(e)
+      const q = (dy / (hy + 0.15 * d)) ** 2 + (dz / (hz + 0.15 * d)) ** 2
+      return Math.exp(-2 * q) / (1 + d / (3 * decayHalf))
+    }
+    const pointBehind = (e: Vec3, d: number, dy = 0, dz = 0): Vec3 => [clamped(e)[0] + d, dy, dz]
+
+    it('gives a broadside flat plate a real wake on the centreline', () => {
+      const plate: Obstacle = { center: [0, 0, 0], halfExtents: [0, 1, 1] }
+      const d = 3
+      const hxClamped = clamped(plate.halfExtents)[0]
+      const oldValue = 1 / (1 + d / (3 * hxClamped)) // old denominator used the clamped hx
+      const expected = Math.exp(0) / (1 + d / (3 * 1))
+      const f = wakeFactor(pointBehind(plate.halfExtents, d), plate)
+      expect(Math.abs(f - expected)).toBeLessThan(1e-6)
+      expect(f).toBeGreaterThan(0.45)
+      expect(f).toBeGreaterThan(10 * oldValue)
+    })
+
+    it.each([
+      [0, 0, 0],
+      [0.5, 0, 0],
+      [3, 0.4, 0.6],
+      [10, 1.5, -2],
+      [0.01, -0.3, 0.2],
+    ])('is unchanged when x is the largest extent (d=%f, dy=%f, dz=%f)', (d, dy, dz) => {
+      const e: Vec3 = [2, 1, 1]
+      const obstacle: Obstacle = { center: [0, 0, 0], halfExtents: e }
+      const f = wakeFactor(pointBehind(e, d, dy, dz), obstacle)
+      if (d === 0) {
+        expect(f).toBe(0)
+        return
+      }
+      expect(f).toBeCloseTo(closedForm(e, d, dy, dz, 2), 12)
+    })
+
+    it.each([
+      ['y', [0.5, 2, 1] as Vec3, 2],
+      ['z', [0.5, 1, 2] as Vec3, 2],
+    ])('uses the largest extent (%s) for the decay', (_axis, e, hMax) => {
+      const obstacle: Obstacle = { center: [0, 0, 0], halfExtents: e }
+      for (const [d, dy, dz] of [
+        [1, 0, 0],
+        [4, 0.5, 0.5],
+        [9, -1, 2],
+      ] as [number, number, number][]) {
+        const f = wakeFactor(pointBehind(e, d, dy, dz), obstacle)
+        expect(f).toBeCloseTo(closedForm(e, d, dy, dz, hMax), 12)
+        // and it is clearly not the x-based decay
+        expect(f).toBeGreaterThan(closedForm(e, d, dy, dz, 0.5) * 1.2)
+      }
+    })
+
+    it('stays finite and within [0, 1] for the plate and a very tall thin body', () => {
+      const bodies: Obstacle[] = [
+        { center: [0, 0, 0], halfExtents: [0, 1, 1] },
+        { center: [0, 0, 0], halfExtents: [0.01, 100, 0.01] },
+        { center: [0, 0, 0], halfExtents: [0.01, 0.01, 100] },
+      ]
+      for (const b of bodies) {
+        for (let i = 0; i < 300; i++) {
+          const p: Vec3 = [
+            Math.abs(Math.sin(i * 12.9898)) * 400,
+            Math.sin(i * 78.233) * 150,
+            Math.sin(i * 37.719) * 150,
+          ]
+          const f = wakeFactor(p, b)
+          expect(Number.isFinite(f)).toBe(true)
+          expect(f).toBeGreaterThanOrEqual(0)
+          expect(f).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+  })
 })
 
 describe('applyWake', () => {
