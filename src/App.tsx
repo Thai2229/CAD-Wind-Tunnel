@@ -6,6 +6,8 @@ import { UploadOverlay } from './components/UploadOverlay'
 import { dragForce, dynamicPressure, frontalAreaFromBox, reynoldsNumber, unitToMeters, type LengthUnit } from './lib/aero'
 import type { Obstacle, Vec3 } from './lib/flowField'
 import { loadModel, suggestedUnit, type LoadedModel } from './lib/loadModel'
+import { authOrigin } from './lib/authOrigin'
+import { AccountBoundary } from './components/AccountBoundary'
 import { validateUpload } from './lib/validateUpload'
 import { cx } from './lib/cx'
 import './App.css'
@@ -101,11 +103,14 @@ export default function App() {
   }
 
   let account = null
-  if (import.meta.env.VITE_NEON_AUTH_URL) {
+  // same test as the CSP uses, so a URL the policy would reject shows no form
+  if (authOrigin(import.meta.env.VITE_NEON_AUTH_URL) !== null) {
     account = (
-      <Suspense fallback={null}>
-        <AccountPanel />
-      </Suspense>
+      <AccountBoundary>
+        <Suspense fallback={null}>
+          <AccountPanel />
+        </Suspense>
+      </AccountBoundary>
     )
   }
 

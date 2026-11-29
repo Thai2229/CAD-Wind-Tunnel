@@ -29,7 +29,7 @@ function TextField({ id, label, type, value, autoComplete, error, onChange }: Fi
         aria-describedby={`${id}-error`}
         onChange={(e) => onChange(e.target.value)}
       />
-      <p className="field-error" id={`${id}-error`}>
+      <p className="field-error" id={`${id}-error`} role="alert">
         {error}
       </p>
     </div>
@@ -51,10 +51,26 @@ export default function AccountPanel() {
   if (!authClient || !session) return null
   const client = authClient
 
-  const switchMode = (next: Mode) => {
-    setMode(next)
+  const resetForm = () => {
+    setPassword('')
+    setShowPassword(false)
     setErrors({})
     setFormError(null)
+  }
+
+  const switchMode = (next: Mode) => {
+    setMode(next)
+    resetForm()
+  }
+
+  // Moves keyboard focus to the first field that failed the client-side checks.
+  const focusFirstInvalid = (found: FieldErrors) => {
+    for (const key of ['name', 'email', 'password'] as const) {
+      if (found[key]) {
+        document.getElementById(`account-${key}`)?.focus()
+        return
+      }
+    }
   }
 
   const submit = async (e: FormEvent) => {
@@ -88,6 +104,7 @@ export default function AccountPanel() {
       const r = validateSignUp({ name, email, password })
       if (!r.ok) {
         setErrors(r.errors)
+        focusFirstInvalid(r.errors)
         return null
       }
       setErrors({})
@@ -96,6 +113,7 @@ export default function AccountPanel() {
     const r = validateSignIn({ email, password })
     if (!r.ok) {
       setErrors(r.errors)
+      focusFirstInvalid(r.errors)
       return null
     }
     setErrors({})
@@ -107,7 +125,11 @@ export default function AccountPanel() {
     setPending(true)
     try {
       const result = await client.signOut()
-      if (result.error) setFormError(describeAuthError(result.error))
+      if (result.error) {
+        setFormError(describeAuthError(result.error))
+      } else {
+        resetForm()
+      }
     } catch (err) {
       setFormError(describeAuthError(err))
     } finally {

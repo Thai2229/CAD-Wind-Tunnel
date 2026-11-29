@@ -43,6 +43,14 @@ Setting it up:
 - Email and password sign-up reveals whether an email address is already registered (account enumeration), as Better Auth does by default. Sign-in uses one wording for a wrong email or a wrong password.
 - Test accounts created while building this are named `claude-test-<timestamp>@example.com`. Delete them from the Neon Console.
 
+Before launch:
+
+- Turn on "Verify email at signup" and set up custom SMTP. This also removes the account enumeration on sign-up.
+- Confirm Neon's rate limits on sign-in and sign-up. If they are weak, add a CAPTCHA such as Cloudflare Turnstile.
+- Keep the trusted-domains list to the exact production, staging and preview origins. Do not use a `*.vercel.app` wildcard, and remove `localhost` from production if Neon allows it.
+- Check the session cookie flags (Secure, HttpOnly, SameSite) in the browser devtools on a real deployment.
+- Browsers that block third-party cookies can break sessions, because the Auth host differs from the app host. Test Safari and a Chrome profile with third-party cookies blocked, and decide whether a custom Auth domain under the app's own domain is needed.
+
 ## Sign-in with Google
 
 Neon provides shared Google credentials so sign-in works with no Google setup. That is for trying things only. Before real users, create our own OAuth client in the Google Cloud console, add one redirect URI per Neon branch that Neon shows, and paste the client id and secret into the Neon Console under the branch's Auth settings. The secret lives only in Neon, never in this repo or in Vercel.
