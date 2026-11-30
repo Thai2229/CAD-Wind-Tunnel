@@ -23,6 +23,34 @@ Neon gives every database branch its own copy of the auth data and its own sign-
 
 Each Neon branch needs its own Google redirect address registered, so the three sign-in addresses are three separate entries in the Google console.
 
+## Implemented: email sign-up
+
+Email and password sign-up, sign-in and sign-out are built on Neon's managed Better Auth. The tunnel stays fully usable without an account, and saving models is not built yet, so an account does nothing else today.
+
+What exists:
+
+- An Account section at the top of the control panel (`src/components/AccountPanel.tsx`): a Sign in or Create account form with per-field checks before any request, a pending state, friendly errors, and the signed-in name, email and a Sign out button.
+- `src/lib/authClient.ts` creates the `@neon/auth` client from `VITE_NEON_AUTH_URL`. Without that variable there is no client, no account UI, and no auth origin in the page's content security policy.
+- The build adds only the Auth origin (scheme, host, port) to the policy's `connect-src`. The SDK needs nothing else for email sign-in: no frames, scripts or images were needed in testing.
+- Validation lives in `src/lib/authForm.ts`, error wording in `src/lib/authError.ts`, and the origin helper in `src/lib/authOrigin.ts`, all with tests.
+
+Setting it up:
+
+- `VITE_NEON_AUTH_URL` is the Auth URL of the Neon branch for that environment. The staging branch has its own Auth URL, so set the variable separately in Vercel for Production and for Staging or Preview. A local `.env.local` can hold the production branch value for development.
+- Before a deployed origin works, the owner must add it as a trusted domain on the right branch: `neon neon-auth domain add https://<origin>`. `localhost` is already approved. Without it the browser gets an invalid-domain or missing-origin error.
+- Neon's shared SMTP sender is for getting started. Production needs custom SMTP (see the Neon production checklist).
+- "Verify email at signup" is off by default on the branch, so no verification email is sent and a new account is signed in right away. If it is turned on, the form needs a verify-email step.
+- Email and password sign-up reveals whether an email address is already registered (account enumeration), as Better Auth does by default. Sign-in uses one wording for a wrong email or a wrong password.
+- Test accounts created while building this are named `claude-test-<timestamp>@example.com`. Delete them from the Neon Console.
+
+Before launch:
+
+- Turn on "Verify email at signup" and set up custom SMTP. This also removes the account enumeration on sign-up.
+- Confirm Neon's rate limits on sign-in and sign-up. If they are weak, add a CAPTCHA such as Cloudflare Turnstile.
+- Keep the trusted-domains list to the exact production, staging and preview origins. Do not use a `*.vercel.app` wildcard, and remove `localhost` from production if Neon allows it.
+- Check the session cookie flags (Secure, HttpOnly, SameSite) in the browser devtools on a real deployment.
+- Browsers that block third-party cookies can break sessions, because the Auth host differs from the app host. Test Safari and a Chrome profile with third-party cookies blocked, and decide whether a custom Auth domain under the app's own domain is needed.
+
 ## Sign-in with Google
 
 Neon provides shared Google credentials so sign-in works with no Google setup. That is for trying things only. Before real users, create our own OAuth client in the Google Cloud console, add one redirect URI per Neon branch that Neon shows, and paste the client id and secret into the Neon Console under the branch's Auth settings. The secret lives only in Neon, never in this repo or in Vercel.

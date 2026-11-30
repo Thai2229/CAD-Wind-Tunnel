@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { LengthUnit } from '../lib/aero'
 import { PressureLegend } from './PressureLegend'
 
@@ -11,6 +11,7 @@ export type Readouts = {
 }
 
 type Props = {
+  account?: ReactNode
   fileName: string | null
   onRemove: () => void
   onBrowse: () => void
@@ -111,6 +112,8 @@ export function ControlPanel(p: Props) {
         <h1>CAD Wind Tunnel</h1>
         <p>Low-speed test section, +X flow</p>
       </header>
+
+      {p.account}
 
       <section className="group">
         <h2>Model</h2>
