@@ -14,7 +14,8 @@ type Props = {
   model: LoadedModel | null
   obstacle: Obstacle
   speed: number
-  yaw: number
+  azimuth: number
+  elevation: number
   showStreamlines: boolean
   showParticles: boolean
   showPressure: boolean
@@ -40,9 +41,14 @@ export function TunnelScene(props: Props) {
       <color attach="background" args={['#090c10']} />
       <hemisphereLight args={['#bcd6ee', '#10151b', 0.9]} />
       <directionalLight position={[-4, 9, 6]} intensity={1.6} />
-      <TestSection yaw={props.yaw}>
+      <TestSection yaw={(props.azimuth * Math.PI) / 180}>
         {props.model && (
-          <ModelMesh model={props.model} yaw={props.yaw} showPressure={props.showPressure} />
+          <ModelMesh
+            model={props.model}
+            azimuth={props.azimuth}
+            elevation={props.elevation}
+            showPressure={props.showPressure}
+          />
         )}
       </TestSection>
       {props.showStreamlines && <Streamlines obstacle={props.obstacle} />}
