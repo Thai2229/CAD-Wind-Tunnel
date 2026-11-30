@@ -2,6 +2,67 @@
 
 This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are built. Saving models is not, beyond the database schema in `db/migrations/0001_models.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
 
+> Superseded: sign-in is moving from Neon Auth to self-hosted Better Auth, described in "Self-hosted Better Auth" below. The Neon Auth parts of this file (Pieces, Neon branches, Implemented: email sign-up, Sign-in with Google, Tables, Flows, security settings) are kept as history and no longer describe the target. The saved-models parts still apply, except that the user id is the Better Auth `user.id` instead of the Neon Auth `sub` claim.
+
+## Self-hosted Better Auth
+
+### Why we switched
+
+- Cloudflare Turnstile is verified on the server for `/sign-up/email`. With managed Neon Auth it could not be enforced server-side.
+- We send the emails ourselves (6-digit code for sign-up, link for password reset), with our own wording.
+- The session is still a cookie on our own origin, so the site needs no cross-origin sign-in calls.
+
+### What runs where
+
+- `api/auth.ts` is one Vercel function. `vercel.json` rewrites `/api/auth/*` to it, and it hands the request to Better Auth.
+- `api/_lib/auth.ts` builds Better Auth (`createAuth`, and `getAuth` which reads the settings below). `authEnv.ts` validates them, `mailer.ts` builds the emails, `sendMail.ts` sends them, `origin.ts` is the Origin check for our own routes.
+- Better Auth keeps its tables in the same Neon database, in the `public` schema: `db/migrations/0002_auth.sql`. Run it after `0001_models.sql`.
+- Rate limits are stored in the database (table `rateLimit`), so they hold across serverless instances. Sign-in and sign-up keep Better Auth's stricter limit of 3 requests per 10 seconds per client and path. Everything else is 100 per minute. The client address comes from `x-real-ip`, then `x-forwarded-for`, which Vercel sets itself.
+- Rules: password accounts confirm their email with a 6-digit code (10 minutes, 5 attempts) before they can sign in. Google accounts skip the code. A password reset link lasts 1 hour and signs the account out everywhere. Google sign-in may link to an existing account with the same email. Names are 1 to 100 characters. No profile image is stored.
+- Sign-up with an email that already has an account says so plainly. This reveals which emails are registered. That was accepted on purpose, and the Turnstile check runs first so bots cannot probe it freely.
+- Deleting an account is not part of this. It comes with the saved-models work, because the S3 files must go first.
+
+### Settings
+
+All are server only. Never give them a `VITE_` prefix. `.env.example` lists them with placeholders.
+
+| Variable | Needed | Notes |
+| --- | --- | --- |
+| `BETTER_AUTH_SECRET` | production | At least 32 characters. Make one with `openssl rand -base64 32`. |
+| `BETTER_AUTH_URL` | yes | The public address, `https://cad-wind-tunnel.vercel.app`. Must be https in production. |
+| `DATABASE_URL` | yes | The pooled Neon URL. |
+| `TURNSTILE_SECRET_KEY` | recommended | Without it there is no bot check, and a warning is logged. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional | Both or neither. Without them Google sign-in is off. |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | production | Both or neither. Without them in production no email is sent and sign-up fails with an error. |
+| `VITE_TURNSTILE_SITE_KEY` | for the UI | Public. Used by the sign-up form, not by the server. |
+
+### Vercel steps
+
+1. In Project Settings, Environment Variables, add each variable above for Production (and for Preview if you want previews to work; a preview needs its own `BETTER_AUTH_URL`, and Google only allows the redirect URIs you list).
+2. Run `db/migrations/0002_auth.sql` on the Neon database.
+3. Redeploy, because variables are read when a deployment is built.
+
+### Google
+
+In Google Cloud Console, create an OAuth client of type Web application and add this authorised redirect URI: `https://cad-wind-tunnel.vercel.app/api/auth/callback/google`. Copy the client id and secret into the two variables.
+
+### Gmail app password
+
+The sender is a Gmail account with 2-step verification on. Create an app password under Google Account, Security, App passwords. Put the address in `GMAIL_USER` and the 16-character password in `GMAIL_APP_PASSWORD` (spaces are ignored). It is not the account's normal password.
+
+### Turnstile
+
+In the Cloudflare dashboard, add a Turnstile widget for the site's domain. The secret key goes in `TURNSTILE_SECRET_KEY`, the site key in `VITE_TURNSTILE_SITE_KEY`.
+
+### Local development
+
+Create `.env.auth.local` (git-ignored) with `BETTER_AUTH_URL=http://localhost:5173`, `DATABASE_URL` for a local Postgres with both migrations applied, and a made-up `BETTER_AUTH_SECRET`. `npm run dev` then serves `/api/auth/*` in the dev server. It reads only that file, never `.env.local`, and refuses to start unless the database host is `localhost` or `127.0.0.1`. Setting `AUTH_DEV_ALLOW_REMOTE_DB=1` in the same file overrides that on purpose. Without Gmail settings the codes and links are printed in the dev server log; that mode cannot exist in production. Without the file the site works as before.
+
+### Rules for future routes
+
+- Sessions are cookies. Better Auth checks Origin only on requests that carry cookies, and only for its own routes. Every future route of ours that changes data must call `isAllowedRequestOrigin(request.method, request.headers, BETTER_AUTH_URL)` before doing anything, and read the user id from the session, never from the request body.
+- `models.user_id` has no foreign key to `"user"."id"` on purpose. The storage feature must delete a user's S3 objects before their rows go, and a cascade or a blocked delete would lose track of files that still need removing.
+
 ## Scope
 
 The product is deliberately small. A signed-in user can:
