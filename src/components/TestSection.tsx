@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { ArrowHelper, CanvasTexture, DoubleSide, Vector3 } from 'three'
 import { Edges, Grid } from '@react-three/drei'
-import { SECTION, TURNTABLE_RADIUS, TURNTABLE_TOP } from '../lib/tunnel'
+import { SECTION, TURNTABLE_RADIUS } from '../lib/tunnel'
 
 const { L, W, H } = SECTION
 const CONE = 2.5
@@ -63,7 +63,7 @@ export function TestSection({ yaw, children }: Props) {
         </mesh>
       </group>
 
-      {/* turntable and its payload rotate together */}
+      {/* the turntable disc turns with the azimuth */}
       <group rotation={[0, yaw, 0]}>
         <mesh position={[0, 0.04, 0]}>
           <cylinderGeometry args={[TURNTABLE_RADIUS, TURNTABLE_RADIUS, 0.08, 64]} />
@@ -77,8 +77,10 @@ export function TestSection({ yaw, children }: Props) {
           <ringGeometry args={[TURNTABLE_RADIUS - 0.06, TURNTABLE_RADIUS - 0.03, 64]} />
           <meshBasicMaterial color="#4f7896" />
         </mesh>
-        <group position={[0, TURNTABLE_TOP, 0]}>{children}</group>
       </group>
+
+      {/* the model sits at scene level: it turns about its own centre, see ModelMesh */}
+      {children}
 
       {/* wind direction */}
       <primitive object={arrow} />

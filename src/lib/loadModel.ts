@@ -17,7 +17,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
 import type { Vec3 } from './flowField'
 import type { LengthUnit } from './aero'
-import { SECTION } from './tunnel'
+import { MODEL_MAX_RADIUS, SECTION } from './tunnel'
 import type { OcctMeshData } from './occtMesh'
 import { callWorker, describeCadError, type WorkerLike } from './workerClient'
 import type { ParseRequest } from './workerProtocol'
@@ -221,12 +221,10 @@ export async function loadModel(
     throw new Error(`"${file.name}" has no measurable size.`)
   }
 
-  // Rest on the turntable, centered, and fit to ~40% of the section (and inside its walls).
-  const scale = Math.min(
-    (0.4 * SECTION.L) / max,
-    (0.6 * SECTION.H) / (size.y || Infinity),
-    (0.7 * SECTION.W) / (Math.hypot(size.x, size.z) || Infinity),
-  )
+  // Fit to ~40% of the section length. Only the displayed scale shrinks, and only as much as needed so the
+  // model's half diagonal fits MODEL_MAX_RADIUS (clear of floor, ceiling and walls at any wind angle).
+  // The real-world size used by the readouts (rawSize) is never scaled.
+  const scale = Math.min((0.4 * SECTION.L) / max, MODEL_MAX_RADIUS / (Math.hypot(size.x, size.y, size.z) / 2))
   const center = box.getCenter(new Vector3())
   for (const g of geometries) {
     g.translate(-center.x, -box.min.y, -center.z)

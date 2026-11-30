@@ -388,3 +388,37 @@ input[aria-invalid='true'] {
 .group > .hint {
   margin-top: 10px;
 }
+
+/* wind direction */
+.wind-inset {
+  margin: 0 0 12px;
+}
+
+.wind-dials {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.wind-dial {
+  width: 100%;
+  height: auto;
+  max-height: 150px;
+}
+
+.wind-dial-title {
+  font: 10px var(--sans);
+  fill: var(--muted);
+}
+
+.wind-inset figcaption {
+  margin-top: 4px;
+  text-align: center;
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 4px;
+}
