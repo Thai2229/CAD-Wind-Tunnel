@@ -422,3 +422,82 @@ input[aria-invalid='true'] {
   gap: 6px;
   margin-top: 4px;
 }
+
+/* account screens */
+.btn-wide {
+  width: 100%;
+}
+
+.btn-primary.btn-wide,
+.group form > .btn-wide {
+  margin-top: 8px;
+}
+
+.link-btn {
+  padding: 4px 0;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-btn:disabled {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+.group form > .link-btn {
+  display: block;
+  margin-top: 8px;
+}
+
+.link-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.notice {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.otp-input {
+  font-size: 18px;
+  letter-spacing: 0.2em;
+}
+
+.captcha {
+  margin: 8px 0;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.google .hint {
+  margin-top: 6px;
+}
+
+.group form > .muted {
+  margin-bottom: 10px;
+}

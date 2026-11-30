@@ -1,6 +1,6 @@
 # Accounts and saved models
 
-This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are moving to self-hosted Better Auth (the server side is built; the sign-in screens still talk to Neon Auth until the UI change lands). Saving models is not built, beyond the database schema in `db/migrations/0001_models.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
+This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are moving to self-hosted Better Auth (server and screens are built, see "Implemented: sign-in screens" below). Saving models is not built, beyond the database schema in `db/migrations/0001_models.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 > Superseded: sign-in is moving from Neon Auth to self-hosted Better Auth, described in "Self-hosted Better Auth" below. The Neon Auth parts of this file (Pieces, Neon branches, Implemented: email sign-up, Sign-in with Google, Tables, Flows, security settings) are kept as history and no longer describe the target. The saved-models parts still apply, except that the user id is the Better Auth `user.id` instead of the Neon Auth `sub` claim.
 
@@ -60,7 +60,7 @@ All are server only. Never give them a `VITE_` prefix. `.env.example` lists them
 | `ALLOW_NO_CAPTCHA` | no | Set to exactly `1` to run production without a bot check. Only acceptable for a short, deliberate stretch, for example before the Cloudflare widget exists; sign-up is then open to scripts, and the per-email limits and the daily mail cap are the only brakes. Remove it as soon as the key is set. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional | Both or neither. Without them Google sign-in is off. |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | production | Both or neither. Without them in production no email is sent and sign-up fails with an error. |
-| `VITE_TURNSTILE_SITE_KEY` | for the UI | Public. Used by the sign-up form, not by the server. |
+| `TURNSTILE_SITE_KEY` | for the UI | Public. Returned by `/api/auth-config` so the forms can show the widget. It is not a `VITE_` variable. |
 
 ### Vercel steps
 
@@ -78,7 +78,7 @@ The sender is a Gmail account with 2-step verification on. Create an app passwor
 
 ### Turnstile
 
-In the Cloudflare dashboard, add a Turnstile widget for the site's domain. The secret key goes in `TURNSTILE_SECRET_KEY`, the site key in `VITE_TURNSTILE_SITE_KEY`.
+In the Cloudflare dashboard, add a Turnstile widget for the site's domain. The secret key goes in `TURNSTILE_SECRET_KEY`, the site key in `TURNSTILE_SITE_KEY`.
 
 ### Running outside Vercel
 
@@ -184,33 +184,49 @@ Neon gives every database branch its own copy of the auth data and its own sign-
 
 Each Neon branch needs its own Google redirect address registered, so the three sign-in addresses are three separate entries in the Google console.
 
-## Implemented: email sign-up (superseded, Neon Auth)
+## Implemented: sign-in screens (self-hosted Better Auth)
 
-Email and password sign-up, sign-in and sign-out are built on Neon's managed Better Auth. The tunnel stays fully usable without an account, and saving models is not built yet, so an account does nothing else today.
+Email sign-up, email codes, sign-in, sign-out, password reset and Google sign-in are built on the self-hosted server above. The tunnel stays fully usable without an account. Saving models is not built yet, so an account does nothing else today and there is no Save button.
 
 What exists:
 
-- An Account section at the top of the control panel (`src/components/AccountPanel.tsx`): a Sign in or Create account form with per-field checks before any request, a pending state, friendly errors, and the signed-in name, email and a Sign out button.
-- `src/lib/authClient.ts` creates the `@neon/auth` client from `VITE_NEON_AUTH_URL`. Without that variable there is no client, no account UI, and no auth origin in the page's content security policy.
-- The build adds only the Auth origin (scheme, host, port) to the policy's `connect-src`. The SDK needs nothing else for email sign-in: no frames, scripts or images were needed in testing.
-- Validation lives in `src/lib/authForm.ts`, error wording in `src/lib/authError.ts`, and the origin helper in `src/lib/authOrigin.ts`, all with tests.
+- An Account section at the top of the control panel. `src/components/AccountPanel.tsx` is the switcher and is lazy-loaded behind `AccountBoundary`; the screens are small components in `src/components/account/`:
+  - Sign in. A 403 `EMAIL_NOT_VERIFIED` means the account is unconfirmed and the server has mailed a new code, so the form moves to the verify screen.
+  - Create account (name, email, password with a Show password checkbox, and the Turnstile widget when the bot check is on). The server mails a 6 digit code, so the form moves to the verify screen.
+  - Verify email: a code field (`autocomplete="one-time-code"`, numeric keypad), the masked address, errors from the server in plain words, and a resend button with a 60 second cooldown. A correct code confirms the email and signs the person in.
+  - Forgot password (email and Turnstile). It always shows the same line, "If that address has an account, a reset link is on its way.", so the screen does not reveal which addresses have accounts. Bot-check failures, rate limits and a service outage are shown as such, because they say nothing about the address.
+  - Reset password, opened by the link in the email (`/?view=reset&token=...`): a new password and a confirmation. On success `view` and `token` are removed from the address bar and the sign-in form shows with a confirmation.
+  - Signed in: name, email and Sign out.
+  - Continue with Google, only when the server has Google set up. Google accounts skip the email code.
+- `src/lib/authClient.ts` is the Better Auth browser client with the email code plugin and no base URL, so it calls the same origin (`/api/auth/*`).
+- `GET /api/auth-config` (`api/auth-config.ts`) tells the page what is set up: `{ google, captcha: { enabled, siteKey } }`. It never returns a secret, answers 405 to other methods and is never cached. The page asks once on load with a 2 second limit. If the call fails, times out or does not return that JSON (a static host without functions, or `npm run dev` without `.env.auth.local`), the Account section is not rendered at all and the site looks as it did before accounts.
+- The Turnstile widget (`TurnstileWidget.tsx`, `src/lib/turnstile.ts`) loads Cloudflare's script once, renders with the site key from the config, resets its token after every attempt (a token works once), and shows a friendly message with a Retry button if the script cannot load or the token expires. If the bot check is on but no site key is set, the forms show "Sign-up is temporarily unavailable." and cannot be submitted.
+- The page's content security policy (`src/lib/pageCsp.ts`, used by the build) allows only this site, plus `https://challenges.cloudflare.com` for the Turnstile script and frame. No other host, no inline script and no eval.
+- Validation is in `src/lib/authForm.ts`, error wording in `src/lib/authError.ts`, and the reset-link, countdown and masking helpers in `src/lib/authView.ts`, all with tests.
 
-Setting it up:
+Settings, all in Vercel (Production and Preview) unless noted:
 
-- `VITE_NEON_AUTH_URL` is the Auth URL of the Neon branch for that environment. The staging branch has its own Auth URL, so set the variable separately in Vercel for Production and for Staging or Preview. A local `.env.local` can hold the production branch value for development.
-- Before a deployed origin works, the owner must add it as a trusted domain on the right branch: `neon neon-auth domain add https://<origin>`. `localhost` is already approved. Without it the browser gets an invalid-domain or missing-origin error.
-- Neon's shared SMTP sender is for getting started. Production needs custom SMTP (see the Neon production checklist).
-- "Verify email at signup" is off by default on the branch, so no verification email is sent and a new account is signed in right away. If it is turned on, the form needs a verify-email step.
-- Superseded: the self-hosted server answers a sign-up for a registered email with a plain 422 "already exists", after the captcha and the per-email limit (see "What runs where"). Sign-in uses one wording for a wrong email or a wrong password.
-- Test accounts created while building this are named `claude-test-<timestamp>@example.com`. Delete them from the Neon Console.
+| Variable | Read by | Notes |
+| --- | --- | --- |
+| `BETTER_AUTH_SECRET` | server | At least 32 characters. |
+| `BETTER_AUTH_URL` | server | The public address of that environment, https in production. |
+| `DATABASE_URL` | server | The pooled Neon URL. |
+| `TURNSTILE_SECRET_KEY` | server | Turns the bot check on. Required in production. |
+| `TURNSTILE_SITE_KEY` | `/api/auth-config` | Public. Sent to the browser for the widget. Without it the forms refuse to submit while the bot check is on. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | server | Both or neither. Both turn the Google button on. |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | server | Both or neither. Needed in production to send codes and reset links. |
+| `ALLOW_NO_CAPTCHA` | server | WARNING: `1` runs production without a bot check, so sign-up is open to scripts. Remove it as soon as the Turnstile keys are set. |
+| `NODE_ENV` | server | Vercel sets `production`. Outside Vercel set it yourself, or the server treats itself as a dev machine and may print codes into the logs. |
 
-Before launch:
+Testing it locally:
 
-- Superseded: email codes and the Gmail sender are built into the self-hosted server.
-- Confirm Neon's rate limits on sign-in and sign-up. If they are weak, add a CAPTCHA such as Cloudflare Turnstile.
-- Keep the trusted-domains list to the exact production, staging and preview origins. Do not use a `*.vercel.app` wildcard, and remove `localhost` from production if Neon allows it.
-- Check the session cookie flags (Secure, HttpOnly, SameSite) in the browser devtools on a real deployment.
-- Browsers that block third-party cookies can break sessions, because the Auth host differs from the app host. Test Safari and a Chrome profile with third-party cookies blocked, and decide whether a custom Auth domain under the app's own domain is needed.
+1. Start a local Postgres, create a database and run `db/migrations/0001_models.sql` and `0002_auth.sql` on it.
+2. Create `.env.auth.local` (git-ignored) with `BETTER_AUTH_URL=http://localhost:5173`, `DATABASE_URL` for that database and a made-up secret of at least 32 characters. `npm run dev` then serves `/api/auth/*` and `/api/auth-config`.
+3. With no Gmail settings the dev server log prints each code and reset link instead of sending mail. Read them there.
+4. To try the Turnstile widget add Cloudflare's public test keys to the same file: `TURNSTILE_SITE_KEY=1x00000000000000000000AA` and `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`. They always pass, and the widget needs a network path to `challenges.cloudflare.com`.
+5. `npm run preview` serves only static files, so the Account section hides itself there.
+
+Superseded: the Neon Auth setup (the `VITE_NEON_AUTH_URL` variable, `neon neon-auth domain add`, Neon's shared SMTP and the "Verify email at signup" setting) no longer applies. Test accounts made against the Neon Auth branch (named `claude-test-<timestamp>@example.com`) can be deleted from the Neon Console.
 
 ## Sign-in with Google (superseded, Neon Auth)
 

@@ -1,14 +1,5 @@
-import { createAuthClient } from '@neon/auth'
-import { BetterAuthReactAdapter } from '@neon/auth/react/adapters'
+import { createAuthClient } from 'better-auth/react'
+import { emailOTPClient } from 'better-auth/client/plugins'
 
-function create(url: string) {
-  return createAuthClient(url, { adapter: BetterAuthReactAdapter() })
-}
-
-// Only created when this build has an Auth URL; without it the app has no account UI at all.
-export const AUTH_URL: string | undefined = import.meta.env.VITE_NEON_AUTH_URL
-
-let client: ReturnType<typeof create> | null = null
-if (AUTH_URL) client = create(AUTH_URL)
-
-export const authClient = client
+// Same origin as the page (no baseURL): the server is api/auth.ts, reached at /api/auth/*.
+export const authClient = createAuthClient({ plugins: [emailOTPClient()] })

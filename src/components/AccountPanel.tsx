@@ -1,143 +1,81 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { authClient } from '../lib/authClient'
+import type { AuthConfig } from '../lib/authConfig'
 import { describeAuthError } from '../lib/authError'
-import { validateSignIn, validateSignUp, type FieldErrors } from '../lib/authForm'
+import { readResetParams, type AuthView } from '../lib/authView'
 import { cx } from '../lib/cx'
+import { ForgotForm } from './account/ForgotForm'
+import { FormError } from './account/FormMessages'
+import { ResetForm } from './account/ResetForm'
+import { SignInForm } from './account/SignInForm'
+import { SignUpForm } from './account/SignUpForm'
+import { VerifyForm } from './account/VerifyForm'
 
-type Mode = 'signin' | 'signup'
-
-type FieldProps = {
-  id: string
-  label: string
-  type: string
-  value: string
-  autoComplete: string
-  error: string | undefined
-  onChange: (v: string) => void
+// Removes ?view=reset&token=... from the address so the token does not stay in the history entry or a reload.
+function clearResetParams() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('view')
+  url.searchParams.delete('token')
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 }
 
-function TextField({ id, label, type, value, autoComplete, error, onChange }: FieldProps) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        autoComplete={autoComplete}
-        aria-invalid={error !== undefined}
-        aria-describedby={`${id}-error`}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <p className="field-error" id={`${id}-error`} role="alert">
-        {error}
-      </p>
-    </div>
-  )
+const TITLES: Record<AuthView, string> = {
+  signin: 'Account',
+  signup: 'Account',
+  verify: 'Confirm your email',
+  forgot: 'Reset your password',
+  reset: 'New password',
 }
 
-// Optional account area: sign up, sign in and sign out. The tunnel never requires it.
-export default function AccountPanel() {
-  const [mode, setMode] = useState<Mode>('signin')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [errors, setErrors] = useState<FieldErrors>({})
-  const [formError, setFormError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const session = authClient?.useSession()
-
-  if (!authClient || !session) return null
-  const client = authClient
-
-  const resetForm = () => {
-    setPassword('')
-    setShowPassword(false)
-    setErrors({})
-    setFormError(null)
-  }
-
-  const switchMode = (next: Mode) => {
-    setMode(next)
-    resetForm()
-  }
-
-  // Moves keyboard focus to the first field that failed the client-side checks.
-  const focusFirstInvalid = (found: FieldErrors) => {
-    for (const key of ['name', 'email', 'password'] as const) {
-      if (found[key]) {
-        document.getElementById(`account-${key}`)?.focus()
-        return
-      }
-    }
-  }
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setFormError(null)
-    const checked = validateSignUpOrIn()
-    if (!checked) return
-    setPending(true)
-    try {
-      let result
-      if (mode === 'signup') {
-        result = await client.signUp.email({ email: checked.email, password: checked.password, name: checked.name })
-      } else {
-        result = await client.signIn.email({ email: checked.email, password: checked.password })
-      }
-      if (result.error) {
-        setFormError(describeAuthError(result.error))
-      } else {
-        setPassword('')
-      }
-    } catch (err) {
-      setFormError(describeAuthError(err))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  // Runs the client-side checks before any network call; returns the clean values or null.
-  function validateSignUpOrIn(): { name: string; email: string; password: string } | null {
-    if (mode === 'signup') {
-      const r = validateSignUp({ name, email, password })
-      if (!r.ok) {
-        setErrors(r.errors)
-        focusFirstInvalid(r.errors)
-        return null
-      }
-      setErrors({})
-      return r.value
-    }
-    const r = validateSignIn({ email, password })
-    if (!r.ok) {
-      setErrors(r.errors)
-      focusFirstInvalid(r.errors)
-      return null
-    }
-    setErrors({})
-    return { name: '', ...r.value }
-  }
-
-  const signOut = async () => {
-    setFormError(null)
-    setPending(true)
-    try {
-      const result = await client.signOut()
-      if (result.error) {
-        setFormError(describeAuthError(result.error))
-      } else {
-        resetForm()
-      }
-    } catch (err) {
-      setFormError(describeAuthError(err))
-    } finally {
-      setPending(false)
-    }
-  }
+// Optional account area. The tunnel never needs it; it only shows up when the server reports sign-in is set up.
+export default function AccountPanel({ config }: { config: AuthConfig }) {
+  const session = authClient.useSession()
+  const [reset] = useState(() => readResetParams(window.location.search))
+  const [view, setView] = useState<AuthView>(() => {
+    if (reset) return 'reset'
+    return 'signin'
+  })
+  const [pendingEmail, setPendingEmail] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
 
   const user = session.data?.user
+
+  const signOut = async () => {
+    setSignOutError(null)
+    setSigningOut(true)
+    try {
+      const result = await authClient.signOut()
+      if (result.error) setSignOutError(describeAuthError(result.error))
+      else setView('signin')
+    } catch (err) {
+      setSignOutError(describeAuthError(err))
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  // a reset link beats everything else on screen
+  if (view === 'reset' && reset) {
+    return (
+      <section className="group">
+        <h2>{TITLES.reset}</h2>
+        <ResetForm
+          token={reset.token}
+          onDone={() => {
+            clearResetParams()
+            setNotice('Your password was changed. Sign in with the new password.')
+            setView('signin')
+          }}
+          onRequestNew={() => {
+            clearResetParams()
+            setView('forgot')
+          }}
+        />
+      </section>
+    )
+  }
 
   if (session.isPending && !user) {
     return (
@@ -154,67 +92,65 @@ export default function AccountPanel() {
         <h2>Account</h2>
         <p className="account-name">{user.name}</p>
         <p className="muted account-email">{user.email}</p>
-        <button type="button" className="btn" onClick={signOut} disabled={pending}>
+        <button type="button" className="btn" onClick={signOut} disabled={signingOut}>
           Sign out
         </button>
-        {formError && (
-          <p className="form-error" role="alert">
-            {formError}
-          </p>
-        )}
+        <FormError message={signOutError} />
       </section>
     )
   }
 
-  const signingUp = mode === 'signup'
-  let passwordAutocomplete = 'current-password'
-  let submitLabel = 'Sign in'
-  if (signingUp) {
-    passwordAutocomplete = 'new-password'
-    submitLabel = 'Create account'
+  const toSignIn = () => {
+    setNotice(null)
+    setView('signin')
   }
-  let passwordType = 'password'
-  if (showPassword) passwordType = 'text'
+  const signingUp = view === 'signup'
+  const showToggle = view === 'signin' || view === 'signup'
 
   return (
     <section className="group">
-      <h2>Account</h2>
-      <div className="segmented" role="group" aria-label="Account form">
-        <button type="button" className={cx('btn', !signingUp && 'is-active')} aria-pressed={!signingUp} onClick={() => switchMode('signin')}>
-          Sign in
-        </button>
-        <button type="button" className={cx('btn', signingUp && 'is-active')} aria-pressed={signingUp} onClick={() => switchMode('signup')}>
-          Create account
-        </button>
-      </div>
-      <form onSubmit={submit} noValidate>
-        {signingUp && (
-          <TextField id="account-name" label="Name" type="text" value={name} autoComplete="name" error={errors.name} onChange={setName} />
-        )}
-        <TextField id="account-email" label="Email" type="email" value={email} autoComplete="email" error={errors.email} onChange={setEmail} />
-        <TextField
-          id="account-password"
-          label="Password"
-          type={passwordType}
-          value={password}
-          autoComplete={passwordAutocomplete}
-          error={errors.password}
-          onChange={setPassword}
+      <h2>{TITLES[view]}</h2>
+      {showToggle && (
+        <div className="segmented" role="group" aria-label="Account form">
+          <button type="button" className={cx('btn', !signingUp && 'is-active')} aria-pressed={!signingUp} onClick={toSignIn}>
+            Sign in
+          </button>
+          <button
+            type="button"
+            className={cx('btn', signingUp && 'is-active')}
+            aria-pressed={signingUp}
+            onClick={() => {
+              setNotice(null)
+              setView('signup')
+            }}
+          >
+            Create account
+          </button>
+        </div>
+      )}
+      {view === 'signin' && (
+        <SignInForm
+          config={config}
+          notice={notice}
+          onForgot={() => setView('forgot')}
+          onSignedIn={() => void session.refetch()}
+          onNeedsVerify={(email) => {
+            setPendingEmail(email)
+            setView('verify')
+          }}
         />
-        <label className="toggle">
-          <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
-          <span>Show password</span>
-        </label>
-        {formError && (
-          <p className="form-error" role="alert">
-            {formError}
-          </p>
-        )}
-        <button type="submit" className="btn btn-primary account-submit" disabled={pending}>
-          {pending && 'Please wait...'}
-          {!pending && submitLabel}
-        </button>
-      </form>
+      )}
+      {view === 'signup' && (
+        <SignUpForm
+          config={config}
+          onCreated={(email) => {
+            setPendingEmail(email)
+            setView('verify')
+          }}
+        />
+      )}
+      {view === 'verify' && <VerifyForm email={pendingEmail} onVerified={() => void session.refetch()} onBack={toSignIn} />}
+      {view === 'forgot' && <ForgotForm config={config} onBack={toSignIn} />}
       <p className="hint">Sign in is only needed to save models. The tunnel works without it.</p>
     </section>
   )

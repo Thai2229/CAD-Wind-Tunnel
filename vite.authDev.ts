@@ -12,6 +12,7 @@ const KEYS = [
   'BETTER_AUTH_URL',
   'DATABASE_URL',
   'TURNSTILE_SECRET_KEY',
+  'TURNSTILE_SITE_KEY',
   'GOOGLE_CLIENT_ID',
   'GOOGLE_CLIENT_SECRET',
   'GMAIL_USER',
@@ -59,6 +60,20 @@ export function authDevPlugin(): Plugin | null {
     name: 'auth-dev',
     apply: 'serve',
     configureServer(server) {
+      // the public settings the account UI reads (same handler as api/auth-config.ts)
+      server.middlewares.use('/api/auth-config', async (_req: Connect.IncomingMessage, res: ServerResponse) => {
+        try {
+          const mod = await server.ssrLoadModule('/api/auth-config.ts')
+          const response: Response = mod.default.fetch(new Request('http://localhost/api/auth-config', { method: _req.method ?? 'GET' }))
+          res.statusCode = response.status
+          response.headers.forEach((value, name) => res.setHeader(name, value))
+          res.end(Buffer.from(await response.arrayBuffer()))
+        } catch (error) {
+          server.config.logger.error(String(error))
+          res.statusCode = 500
+          res.end('Auth dev server error')
+        }
+      })
       server.middlewares.use('/api/auth', async (req: Connect.IncomingMessage, res: ServerResponse) => {
         try {
           const method = req.method ?? 'GET'
