@@ -3,6 +3,11 @@ import type { Pool } from 'pg'
 // One statement, so concurrent requests cannot lose a count: the row is created, or its window
 // is restarted once it has expired, or its count goes up. true means the call is within max.
 export async function consume(pool: Pool, key: string, max: number, windowSec: number): Promise<boolean> {
+  return (await consumeCount(pool, key, max, windowSec)).allowed
+}
+
+// Same as consume, also returning the count after this call.
+export async function consumeCount(pool: Pool, key: string, max: number, windowSec: number): Promise<{ allowed: boolean; count: number }> {
   const result = await pool.query(
     `insert into "authThrottle" ("key", "count", "windowStart") values ($1, 1, now())
      on conflict ("key") do update set
@@ -13,7 +18,8 @@ export async function consume(pool: Pool, key: string, max: number, windowSec: n
      returning "count"`,
     [key, windowSec],
   )
-  return Number(result.rows[0].count) <= max
+  const count = Number(result.rows[0].count)
+  return { allowed: count <= max, count }
 }
 
 // Reads the current count without adding to it (0 when there is no live window).

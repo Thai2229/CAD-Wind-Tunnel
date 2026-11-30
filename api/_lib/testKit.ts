@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { Pool } from 'pg'
 import { emailThrottleKey } from './emailKey.js'
 import { THROTTLED_PATHS, throttleRulesFor } from './throttlePolicy.js'
+import { throttleSecret } from './throttleSecret.js'
 
 // Shared by the database integration tests (never imported by app code).
 
@@ -74,6 +75,8 @@ export async function cleanup(
   secret: string,
   ips: string[],
 ) {
+  // reset-link rows hold the user id as their value, and their identifier is hashed
+  await pool.query('delete from "verification" where "value" in (select "id" from "user" where email = any($1))', [emails])
   await pool.query('delete from "user" where email = any($1)', [emails])
   // identifiers are stored hashed, so they are deleted through Better Auth, which hashes them the same way
   const { internalAdapter } = await auth.$context
@@ -82,25 +85,28 @@ export async function cleanup(
   }
   await pool.query('delete from "rateLimit" where "key" like any($1)', [ips.map((ip) => `${ip}|%`)])
   const keys: string[] = []
+  const derived = throttleSecret(secret)
   for (const email of emails) {
     for (const path of THROTTLED_PATHS) {
       const policy = throttleRulesFor(path)!
       for (const rule of policy.rules) {
-        keys.push(emailThrottleKey(email, policy.action + '-' + rule.name, secret)!)
+        keys.push(emailThrottleKey(email, policy.action + '-' + rule.name, derived)!)
       }
     }
-    keys.push(emailThrottleKey(email, 'otp-verify-fail', secret)!)
+    keys.push(emailThrottleKey(email, 'otp-verify-fail', derived)!)
   }
-  keys.push('mail:daily:' + new Date().toISOString().slice(0, 10))
+  const today = new Date().toISOString().slice(0, 10)
+  keys.push('mail:daily:' + today, 'mail:daily-code:' + today)
   await pool.query('delete from "authThrottle" where "key" = any($1)', [keys])
 }
 
 export async function resetThrottle(pool: Pool, email: string, secret: string) {
   const keys: string[] = []
+  const derived = throttleSecret(secret)
   for (const path of THROTTLED_PATHS) {
     const policy = throttleRulesFor(path)!
     for (const rule of policy.rules) {
-      keys.push(emailThrottleKey(email, policy.action + '-' + rule.name, secret)!)
+      keys.push(emailThrottleKey(email, policy.action + '-' + rule.name, derived)!)
     }
   }
   await pool.query('delete from "authThrottle" where "key" = any($1)', [keys])

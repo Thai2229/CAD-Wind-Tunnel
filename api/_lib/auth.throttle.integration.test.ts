@@ -7,6 +7,7 @@ import { emailThrottleKey } from './emailKey'
 import type { BuiltEmail } from './mailer'
 import { cleanup, ensureSchema, ipMaker, post } from './testKit'
 import { consume, peek } from './throttle'
+import { throttleSecret } from './throttleSecret'
 
 // Per-email limits, the daily mail cap, verified accounts, the endpoint list, secrets at rest and
 // background mail, against a throwaway local Postgres only (AUTH_TEST_DATABASE_URL).
@@ -74,7 +75,7 @@ describe.skipIf(!url)('throttling, verified accounts and storage', () => {
 
   afterAll(async () => {
     await cleanup(pool, auth, emails, SECRET, ips.used)
-    await pool.query('delete from "authThrottle" where "key" like $1', ['mail:daily:2000-01-01'])
+    await pool.query('delete from "authThrottle" where "key" like $1', ['mail:daily%:2000-01-01'])
     await pool.end()
   })
 
@@ -95,7 +96,7 @@ describe.skipIf(!url)('throttling, verified accounts and storage', () => {
 
   describe('verified accounts', () => {
     const email = mail('verified')
-    const key = (a: string) => emailThrottleKey(email, a, SECRET)!
+    const key = (a: string) => emailThrottleKey(email, a, throttleSecret(SECRET))!
 
     it('send-verification-otp sends nothing and stores nothing, and answers like any other email', async () => {
       await makeVerified(email)
@@ -181,7 +182,7 @@ describe.skipIf(!url)('throttling, verified accounts and storage', () => {
       const locked = await call(auth, '/email-otp/verify-email', { email, otp: codeFor(email) })
       expect(locked.status).toBe(429)
       const failed = await rowCount('select "count" as n from "authThrottle" where "key" = $1', [
-        emailThrottleKey(email, 'otp-verify-fail', SECRET),
+        emailThrottleKey(email, 'otp-verify-fail', throttleSecret(SECRET)),
       ])
       expect(failed).toBe(10)
     })
@@ -190,7 +191,7 @@ describe.skipIf(!url)('throttling, verified accounts and storage', () => {
   describe('daily mail cap', () => {
     it('refuses with 503 once the cap is used, and sends no more', async () => {
       const capped = createAuth(config({ mailDailyCap: 2 }), { sendMail: capture, now: () => new Date('2000-01-01T12:00:00Z') })
-      await pool.query(`delete from "authThrottle" where "key" = 'mail:daily:2000-01-01'`)
+      await pool.query(`delete from "authThrottle" where "key" like 'mail:daily%:2000-01-01'`)
       const a = mail('cap-a')
       const b = mail('cap-b')
       const c = mail('cap-c')

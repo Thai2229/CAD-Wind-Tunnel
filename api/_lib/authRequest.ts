@@ -1,4 +1,5 @@
 import { isAllowedAuthPath } from './authPath.js'
+import { matchesKnownAuthRoute } from './disabledPaths.js'
 import { restoreAuthUrl } from './restoreAuthUrl.js'
 
 export const MAX_BODY_BYTES = 10 * 1024
@@ -42,7 +43,11 @@ async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<Uint
 // The result is the same request with its original URL and a bounded body, or a 400 response.
 export async function guardRequest(request: Request): Promise<Request | Response> {
   const url = restoreAuthUrl(request.url)
-  if (url === null || !isAllowedAuthPath(new URL(url).pathname)) {
+  if (url === null) {
+    return bad()
+  }
+  const pathname = new URL(url).pathname
+  if (!isAllowedAuthPath(pathname) || !matchesKnownAuthRoute(pathname.slice('/api/auth'.length))) {
     return bad()
   }
   if (request.method === 'GET' || request.method === 'HEAD') {
@@ -70,5 +75,9 @@ export async function guardRequest(request: Request): Promise<Request | Response
   }
   const headers = new Headers(request.headers)
   headers.delete('content-length')
+  // Better Auth only skips parsing when the body is null, so an empty body must stay empty
+  if (bytes.length === 0) {
+    return new Request(url, { method: request.method, headers })
+  }
   return new Request(url, { method: request.method, headers, body: bytes })
 }

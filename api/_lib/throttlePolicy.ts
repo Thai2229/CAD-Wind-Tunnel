@@ -4,6 +4,9 @@ export type ThrottleRule = { name: string; max: number; windowSec: number }
 
 export const MAIL_DAILY_CAP = 400
 
+// Part of the daily total that sign-up and code mails may not use, so reset mails still go out.
+export const MAIL_RESET_RESERVED = 100
+
 // Paths that can make us send an email; they count against the daily cap.
 export const MAIL_SENDING_PATHS: string[] = [
   '/sign-up/email',

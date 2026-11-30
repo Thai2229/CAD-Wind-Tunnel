@@ -26,6 +26,7 @@ export const DISABLED_AUTH_PATHS: string[] = [
   '/verify-email',
   '/delete-user',
   '/change-email',
+  '/delete-user/callback',
 ]
 
 // Endpoints the app needs; a test checks each one is reachable.
@@ -44,3 +45,18 @@ export const REQUIRED_AUTH_PATHS: string[] = [
   '/ok',
   '/error',
 ]
+
+const EXACT_ROUTES = new Set(REQUIRED_AUTH_PATHS.filter((p) => !p.includes(':')))
+const RESET_TOKEN_ROUTE = /^\/reset-password\/[A-Za-z0-9_-]{8,128}$/
+
+// A path below /api/auth that the app really uses: the exact required paths, the Google callback
+// only (not any provider id) and a reset link with a plausible token. Anything else is refused up front.
+export function matchesKnownAuthRoute(path: string): boolean {
+  if (typeof path !== 'string') {
+    return false
+  }
+  if (EXACT_ROUTES.has(path) || path === '/callback/google') {
+    return true
+  }
+  return RESET_TOKEN_ROUTE.test(path)
+}

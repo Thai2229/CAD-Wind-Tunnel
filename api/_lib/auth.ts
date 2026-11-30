@@ -6,18 +6,22 @@ import { Pool } from 'pg'
 import { isProductionRuntime, readAuthEnv, type AuthConfig } from './authEnv.js'
 import { DISABLED_AUTH_PATHS } from './disabledPaths.js'
 import { emailThrottleKey } from './emailKey.js'
-import { buildPasswordResetEmail, buildVerificationEmail } from './mailer.js'
+import { buildPasswordResetEmail, buildVerificationEmail, type BuiltEmail } from './mailer.js'
 import { makeSendMail, type SendMail } from './sendMail.js'
-import { consume, peek } from './throttle.js'
-import { MAIL_DAILY_CAP, MAIL_SENDING_PATHS, throttleRulesFor } from './throttlePolicy.js'
+import { consume, consumeCount, peek } from './throttle.js'
+import { MAIL_DAILY_CAP, MAIL_RESET_RESERVED, MAIL_SENDING_PATHS, throttleRulesFor } from './throttlePolicy.js'
+import { throttleSecret } from './throttleSecret.js'
 
 const DAY_SEC = 24 * 60 * 60
 const VERIFY_PATH = '/email-otp/verify-email'
 const SEND_OTP_PATH = '/email-otp/send-verification-otp'
 const FAILED_VERIFY = { name: 'fail', max: 10, windowSec: 3600 }
+const RESET_PATH = '/request-password-reset'
 // Sign-in sends a code only to unverified accounts; refusing it at the cap would lock everyone out,
-// so it is counted but never refused (the send is skipped instead).
+// so it is never refused (the send is skipped instead).
 const MAIL_REFUSE_PATHS = MAIL_SENDING_PATHS.filter((p) => p !== '/sign-in/email')
+
+type MailBudget = { cap: number; codeBudget: number; totalKey: () => string; codeKey: () => string }
 
 // Names are only ever shown as text, but there is no reason to accept huge ones
 function checkName(name: unknown) {
@@ -40,17 +44,26 @@ function withoutTokens<T extends object>(account: T) {
   }
 }
 
+async function budgetUsed(pool: Pool, budget: MailBudget, reset: boolean): Promise<boolean> {
+  if ((await peek(pool, budget.totalKey(), DAY_SEC)) >= budget.cap) {
+    return true
+  }
+  if (reset) {
+    return false
+  }
+  return (await peek(pool, budget.codeKey(), DAY_SEC)) >= budget.codeBudget
+}
+
 type GuardOptions = {
   pool: Pool
-  config: AuthConfig
-  dayKey: () => string
+  throttleKey: string
+  budget: MailBudget
 }
 
 // Checks that run before and after Better Auth's own sign-up and code endpoints. It is a plugin placed
 // after the captcha plugin because Better Auth runs options.hooks.before first and plugin hooks in
 // array order; this way bots cannot use any of it to learn which emails are registered.
-function guardPlugin({ pool, config, dayKey }: GuardOptions) {
-  const cap = config.mailDailyCap ?? MAIL_DAILY_CAP
+function guardPlugin({ pool, throttleKey, budget }: GuardOptions, mailMode: AuthConfig['mail']['mode']) {
   const tooMany = () => new APIError('TOO_MANY_REQUESTS', { message: 'Too many requests. Please try again later.' })
 
   return {
@@ -63,36 +76,50 @@ function guardPlugin({ pool, config, dayKey }: GuardOptions) {
             const path = ctx.path
             // Better Auth sends the code in the background and swallows errors, so without a mailer
             // fail here, before an account that can never be confirmed is created.
-            if (path === '/sign-up/email' && config.mail.mode === 'none') {
+            if (path === '/sign-up/email' && mailMode === 'none') {
               throw new APIError('INTERNAL_SERVER_ERROR', { message: 'Email is not configured' })
             }
-            if (MAIL_REFUSE_PATHS.includes(path) && (await peek(pool, dayKey(), DAY_SEC)) >= cap) {
-              console.error('auth mail daily cap reached, mail refused')
+            // sign-up and code mails may not use the part of the day reserved for password resets
+            if (MAIL_REFUSE_PATHS.includes(path) && (await budgetUsed(pool, budget, path === RESET_PATH))) {
+              console.error('auth mail daily budget used, mail refused')
               throw new APIError('SERVICE_UNAVAILABLE', { message: 'Email is temporarily unavailable. Try again later.' })
             }
 
-            let email = ''
+            let raw = ''
             if (typeof ctx.body?.email === 'string') {
-              email = ctx.body.email.trim().toLowerCase()
+              raw = ctx.body.email
+            }
+            const email = raw.trim().toLowerCase()
+            // Better Auth rejects these anyway, so they must not be charged to a real address's bucket
+            if (raw !== raw.trim() || emailThrottleKey(email, 'probe', 'p'.repeat(16)) === null) {
+              return
             }
             // The same limits apply whether or not the address has an account, so a 429 reveals nothing.
+            // A usable address whose key cannot be built is a fault here: refuse rather than skip the limit.
+            const unusable = () => {
+              console.error('auth throttle key could not be built')
+              return new APIError('INTERNAL_SERVER_ERROR', { message: 'Service error' })
+            }
             const policy = throttleRulesFor(path)
             if (policy) {
               for (const rule of policy.rules) {
-                const key = emailThrottleKey(email, policy.action + '-' + rule.name, config.secret)
-                if (key !== null && !(await consume(pool, key, rule.max, rule.windowSec))) {
+                const key = emailThrottleKey(email, policy.action + '-' + rule.name, throttleKey)
+                if (key === null) {
+                  throw unusable()
+                }
+                if (!(await consume(pool, key, rule.max, rule.windowSec))) {
                   throw tooMany()
                 }
               }
             }
             if (path === VERIFY_PATH) {
-              const key = emailThrottleKey(email, 'otp-verify-' + FAILED_VERIFY.name, config.secret)
-              if (key !== null && (await peek(pool, key, FAILED_VERIFY.windowSec)) >= FAILED_VERIFY.max) {
+              const key = emailThrottleKey(email, 'otp-verify-' + FAILED_VERIFY.name, throttleKey)
+              if (key === null) {
+                throw unusable()
+              }
+              if ((await peek(pool, key, FAILED_VERIFY.windowSec)) >= FAILED_VERIFY.max) {
                 throw tooMany()
               }
-            }
-            if (email === '') {
-              return
             }
 
             const found = await ctx.context.internalAdapter.findUserByEmail(email)
@@ -119,7 +146,7 @@ function guardPlugin({ pool, config, dayKey }: GuardOptions) {
             if (!isAPIError(ctx.context.returned) || typeof ctx.body?.email !== 'string') {
               return
             }
-            const key = emailThrottleKey(ctx.body.email, 'otp-verify-' + FAILED_VERIFY.name, config.secret)
+            const key = emailThrottleKey(ctx.body.email, 'otp-verify-' + FAILED_VERIFY.name, throttleKey)
             if (key !== null) {
               await consume(pool, key, FAILED_VERIFY.max, FAILED_VERIFY.windowSec)
             }
@@ -132,12 +159,31 @@ function guardPlugin({ pool, config, dayKey }: GuardOptions) {
 
 export function createAuth(
   config: AuthConfig,
-  deps: { sendMail?: SendMail; waitUntil?: (promise: Promise<unknown>) => void; now?: () => Date } = {},
+  deps: {
+    sendMail?: SendMail
+    waitUntil?: (promise: Promise<unknown>) => void
+    now?: () => Date
+    // Tests only: replaces the key derived from the auth secret for the per-email throttles.
+    throttleSecret?: string
+  } = {},
 ) {
   const pool = new Pool({ connectionString: config.databaseUrl, max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 5000 })
   // Never log the error object itself: it can carry the connection string.
   pool.on('error', (error) => console.error('auth db pool error', error.message))
+  try {
+    return build(config, deps, pool)
+  } catch (error) {
+    // nothing will ever use this pool now
+    void pool.end().catch(() => {})
+    throw error
+  }
+}
 
+function build(
+  config: AuthConfig,
+  deps: { sendMail?: SendMail; waitUntil?: (promise: Promise<unknown>) => void; now?: () => Date; throttleSecret?: string },
+  pool: Pool,
+) {
   let transport = deps.sendMail
   if (!transport) {
     transport = makeSendMail(config.mail)
@@ -147,13 +193,37 @@ export function createAuth(
   if (deps.now) {
     now = deps.now
   }
-  const dayKey = () => 'mail:daily:' + now().toISOString().slice(0, 10)
+  const day = () => now().toISOString().slice(0, 10)
   const cap = config.mailDailyCap ?? MAIL_DAILY_CAP
+  // a quarter of the total at most (the full 100 of 400 by default), so tiny test caps still work
+  const reserved = Math.min(MAIL_RESET_RESERVED, Math.floor(cap / 4))
+  const budget: MailBudget = {
+    cap,
+    codeBudget: cap - reserved,
+    totalKey: () => 'mail:daily:' + day(),
+    codeKey: () => 'mail:daily-code:' + day(),
+  }
+  const alertAt = Math.ceil(cap * 0.8)
+  let throttleKey = throttleSecret(config.secret)
+  if (deps.throttleSecret !== undefined) {
+    throttleKey = deps.throttleSecret
+  }
 
-  // Every email goes through the daily cap. Over it, the email is skipped and logged (no address).
-  const send: SendMail = async (to, email) => {
-    if (!(await consume(pool, dayKey(), cap, DAY_SEC))) {
-      console.error('auth mail daily cap reached, email not sent')
+  // Every email goes through the daily budget. Over it, the email is skipped and logged (no address).
+  const send = async (to: string, email: BuiltEmail, kind: 'code' | 'reset') => {
+    let allowed = true
+    if (kind === 'code') {
+      allowed = await consume(pool, budget.codeKey(), budget.codeBudget, DAY_SEC)
+    }
+    if (allowed) {
+      const total = await consumeCount(pool, budget.totalKey(), cap, DAY_SEC)
+      allowed = total.allowed
+      if (total.count === alertAt) {
+        console.warn('auth mail: 80 percent of the daily budget is used')
+      }
+    }
+    if (!allowed) {
+      console.error('auth mail daily budget used, email not sent')
       return
     }
     await deliver(to, email)
@@ -165,12 +235,12 @@ export function createAuth(
       captcha({
         provider: 'cloudflare-turnstile',
         secretKey: config.captcha.secretKey,
-        endpoints: ['/sign-up/email'],
+        endpoints: ['/sign-up/email', '/request-password-reset'],
         allowedHostnames: [new URL(config.baseUrl).hostname],
       }),
     )
   }
-  plugins.push(guardPlugin({ pool, config, dayKey }))
+  plugins.push(guardPlugin({ pool, throttleKey, budget }, config.mail.mode))
   plugins.push(
     emailOTP({
       overrideDefaultEmailVerification: true,
@@ -183,7 +253,7 @@ export function createAuth(
       storeOTP: 'encrypted',
       sendVerificationOTP: async ({ email, otp, type }) => {
         if (type === 'email-verification') {
-          await send(email, buildVerificationEmail(otp))
+          await send(email, buildVerificationEmail(otp), 'code')
         }
       },
     }),
@@ -222,7 +292,7 @@ export function createAuth(
       minPasswordLength: 8,
       maxPasswordLength: 128,
       sendResetPassword: async ({ user, url }) => {
-        await send(user.email, buildPasswordResetEmail(user.name, url))
+        await send(user.email, buildPasswordResetEmail(user.name, url), 'reset')
       },
       resetPasswordTokenExpiresIn: 60 * 60,
       revokeSessionsOnPasswordReset: true,
@@ -236,7 +306,9 @@ export function createAuth(
     // Reset tokens and code identifiers are stored hashed; only the person with the link can use it.
     verification: { storeIdentifier: 'hashed' },
     socialProviders,
-    account: { accountLinking: { enabled: true, trustedProviders: ['google'] } },
+    // requireLocalEmailVerified is the library default; it is set so an upgrade cannot silently drop it:
+    // Google is never linked to a password account whose email was not confirmed.
+    account: { accountLinking: { enabled: true, trustedProviders: ['google'], requireLocalEmailVerified: true } },
     // Counts live in the database so they hold across Vercel's separate instances.
     // Sign-in and sign-up keep Better Auth's stricter built-in limit (3 per 10 seconds).
     rateLimit: { enabled: true, storage: 'database', window: 60, max: 100 },

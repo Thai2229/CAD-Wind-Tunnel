@@ -44,6 +44,7 @@ const NEW_DISABLED = [
   '/verify-email',
   '/delete-user',
   '/change-email',
+  '/delete-user/callback',
 ]
 
 describe('auth path lists', () => {

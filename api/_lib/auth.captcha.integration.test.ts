@@ -134,6 +134,44 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
     expect(await userCount(NONE)).toBe(0)
   })
 
+  describe('password reset needs the captcha too', () => {
+    async function requestReset(email: string, withCaptcha: boolean) {
+      n += 1
+      const ip = `10.${150 + Math.floor(Math.random() * 40)}.${n}.${Math.floor(Math.random() * 250) + 1}`
+      ips.push(ip)
+      const headers = new Headers({ 'content-type': 'application/json', 'x-real-ip': ip, origin: BASE })
+      if (withCaptcha) {
+        headers.set('x-captcha-response', 'token')
+      }
+      const res = await auth.handler(
+        new Request(BASE + '/api/auth/request-password-reset', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ email, redirectTo: BASE + '/reset' }),
+        }),
+      )
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> }
+    }
+
+    it('refuses a request with no captcha, for a known and an unknown email alike', async () => {
+      const calls = siteverifyCalls
+      const known = await requestReset(EXISTING, false)
+      const unknown = await requestReset(`cap-nobody-${RUN}@example.test`, false)
+      expect(known.status).toBe(400)
+      expect(known.json.code).toBe('MISSING_RESPONSE')
+      expect(unknown).toEqual(known)
+      expect(siteverifyCalls).toBe(calls)
+    })
+
+    it('refuses a failed captcha and accepts a valid one', async () => {
+      await resetThrottle(pool, EXISTING, SECRET)
+      verdict = { success: false }
+      expect((await requestReset(EXISTING, true)).status).toBe(403)
+      verdict = { success: true, hostname: 'localhost' }
+      expect((await requestReset(EXISTING, true)).status).toBe(200)
+    })
+  })
+
   it('mail mode none still returns 500 before creating the user', async () => {
     const r = await signUp(authNoMail, NONE, true)
     expect(r.status).toBe(500)
