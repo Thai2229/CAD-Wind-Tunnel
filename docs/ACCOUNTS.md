@@ -22,6 +22,22 @@ This is the design for letting people sign in and keep a small set of saved mode
 - Sign-up with an email that already has an account says so plainly. This reveals which emails are registered. That was accepted on purpose, and the Turnstile check runs first so bots cannot probe it freely.
 - Deleting an account is not part of this. It comes with the saved-models work, because the S3 files must go first.
 
+### Limits
+
+- Per email, in the database table `authThrottle` (keys are keyed hashes of the address, never the address). Every rule applies the same way whether or not the email has an account, so a 429 reveals nothing. `api/_lib/throttlePolicy.ts` is the list: sign-up 1 a minute and 3 an hour, resending a code 1 a minute and 5 an hour, checking a code 10 an hour, sign-in 20 an hour, password reset 1 a minute and 3 an hour. Failed code checks are also counted on their own (10 an hour), so rotating codes cannot be guessed from many IP addresses. Because the limit is per email, someone can lock a victim out of sign-in for up to an hour by sending 20 bad attempts; the per-IP limits do not stop that. That was accepted over letting guesses run free.
+- A daily mail cap of 400 (`MAIL_DAILY_CAP`), counted per UTC day. At the cap sign-up, resend and reset answer 503 and a line without addresses is logged. Sign-in is never refused for it (that would lock everyone out); the code email is skipped instead.
+- Requests are checked before Better Auth sees them (`api/_lib/authRequest.ts`): the path must be plain `/api/auth/...`, the body at most 10 KB, an email at most 254 characters. Anything else is a 400, so random paths never create rate-limit rows or captcha calls.
+- Codes only confirm unverified accounts. For an account that is already verified, asking for a code sends nothing and checking one fails the same way a wrong code does, so a code can never act as a passwordless sign-in.
+- The captcha token must have been issued for this site's hostname.
+
+### Endpoints
+
+Better Auth offers many endpoints this app does not use. `api/_lib/disabledPaths.ts` lists the ones that answer 404 (`DISABLED_AUTH_PATHS`) and the ones the app needs (`REQUIRED_AUTH_PATHS`); a test checks both against the real handler. To switch one on, remove it from the disabled list, add it to the required list, give it a throttle rule if it sends mail or checks a secret, and add tests.
+
+### What is stored
+
+The identifiers in `verification` are hashed, the 6-digit codes are encrypted (not hashed: a hashed 6-digit code is guessed instantly from a copy of the table), and the OAuth token columns of `account` are always null because nothing here uses them. Account squatting (signing up with someone else's email and never confirming) is limited by the 7 day purge of unverified accounts below, since an unverified account cannot be signed in to and a Google sign-in with that email links to it once the owner arrives.
+
 ### Settings
 
 All are server only. Never give them a `VITE_` prefix. `.env.example` lists them with placeholders.
@@ -31,14 +47,15 @@ All are server only. Never give them a `VITE_` prefix. `.env.example` lists them
 | `BETTER_AUTH_SECRET` | production | At least 32 characters. Make one with `openssl rand -base64 32`. |
 | `BETTER_AUTH_URL` | yes | The public address, `https://cad-wind-tunnel.vercel.app`. Must be https in production. |
 | `DATABASE_URL` | yes | The pooled Neon URL. |
-| `TURNSTILE_SECRET_KEY` | recommended | Without it there is no bot check, and a warning is logged. |
+| `TURNSTILE_SECRET_KEY` | production | Required in production. Without it the server refuses to start, unless `ALLOW_NO_CAPTCHA=1` (below). Outside production a missing key only logs a warning. |
+| `ALLOW_NO_CAPTCHA` | no | Set to exactly `1` to run production without a bot check. Only acceptable for a short, deliberate stretch, for example before the Cloudflare widget exists; sign-up is then open to scripts, and the per-email limits and the daily mail cap are the only brakes. Remove it as soon as the key is set. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional | Both or neither. Without them Google sign-in is off. |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | production | Both or neither. Without them in production no email is sent and sign-up fails with an error. |
 | `VITE_TURNSTILE_SITE_KEY` | for the UI | Public. Used by the sign-up form, not by the server. |
 
 ### Vercel steps
 
-1. In Project Settings, Environment Variables, add each variable above for Production (and for Preview if you want previews to work; a preview needs its own `BETTER_AUTH_URL`, and Google only allows the redirect URIs you list).
+1. In Project Settings, Environment Variables, add each variable above for Production and for Preview. Vercel previews use the production rules (https only, a secret of 32 or more characters, a real mailer, a captcha key), so a Preview deployment without the full set fails to start. A preview also needs its own `BETTER_AUTH_URL`, and Google only allows the redirect URIs you list.
 2. Run `db/migrations/0002_auth.sql` on the Neon database.
 3. Redeploy, because variables are read when a deployment is built.
 
@@ -57,6 +74,56 @@ In the Cloudflare dashboard, add a Turnstile widget for the site's domain. The s
 ### Local development
 
 Create `.env.auth.local` (git-ignored) with `BETTER_AUTH_URL=http://localhost:5173`, `DATABASE_URL` for a local Postgres with both migrations applied, and a made-up `BETTER_AUTH_SECRET`. `npm run dev` then serves `/api/auth/*` in the dev server. It reads only that file, never `.env.local`, and refuses to start unless the database host is `localhost` or `127.0.0.1`. Setting `AUTH_DEV_ALLOW_REMOTE_DB=1` in the same file overrides that on purpose. Without Gmail settings the codes and links are printed in the dev server log; that mode cannot exist in production. Without the file the site works as before.
+
+### Optional: a limited database role
+
+The server only needs to read and write its own tables. Running it as a role that owns nothing limits the damage of a leaked connection string. Run this once as the database owner, after the migrations, and use that role's pooled URL as `DATABASE_URL`. Change the password. Cleanup jobs and migrations still run as the owner.
+
+```sql
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'cad_api') then
+    create role cad_api login password 'CHANGE_ME' nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls;
+  end if;
+end $$;
+revoke create on schema public from public;
+grant usage on schema public to cad_api;
+grant select, insert, update, delete on "user", "session", "account", "verification", "rateLimit", "authThrottle", models to cad_api;
+revoke execute on function models_touch_updated_at(), models_guard_update(), models_enforce_limit() from public;
+```
+
+### Cleanup jobs
+
+Nothing deletes old rows by itself. These statements are meant to be scheduled with the storage work. They must run as the database owner: the limited role above is not given more rights than it needs.
+
+```sql
+-- expired sessions and verification rows
+delete from "session" where "expiresAt" < now();
+delete from "verification" where "expiresAt" < now();
+
+-- idle rate limit rows (older than 10 minutes), at most 5000 per run; repeat until it deletes 0
+delete from "rateLimit" where "id" in (
+  select "id" from "rateLimit"
+  where "lastRequest" < (extract(epoch from now() - interval '10 minutes') * 1000)::bigint
+  limit 5000
+);
+
+-- expired throttle windows (the longest window is one day)
+delete from "authThrottle" where "windowStart" < now() - interval '1 day';
+
+-- unverified accounts older than 7 days that own no models
+delete from "user" u
+where u."emailVerified" = false
+  and u."createdAt" < now() - interval '7 days'
+  and not exists (select 1 from models m where m.user_id = u."id");
+```
+
+The report for models whose user no longer exists must compare `u."id" = m.user_id` (an earlier draft had a typo):
+
+```sql
+select m.user_id, count(*) from models m
+where not exists (select 1 from "user" u where u."id" = m.user_id)
+group by m.user_id;
+```
 
 ### Rules for future routes
 

@@ -1,14 +1,15 @@
 import { getAuth } from './_lib/auth.js'
-import { withRestoredUrl } from './_lib/authRequest.js'
+import { guardRequest } from './_lib/authRequest.js'
 
 // One function for every /api/auth/* path. vercel.json rewrites them to /api/auth?__p=<path>
-// because the URL seen behind a rewrite is not guaranteed, so the original URL is rebuilt here.
+// because the URL seen behind a rewrite is not guaranteed, so the original URL is rebuilt here,
+// and anything odd is refused before Better Auth sees it.
 export default {
-  fetch(request: Request): Promise<Response> | Response {
-    const restored = withRestoredUrl(request)
-    if (restored === null) {
-      return Response.json({ error: 'Bad request' }, { status: 400 })
+  async fetch(request: Request): Promise<Response> {
+    const guarded = await guardRequest(request)
+    if (guarded instanceof Response) {
+      return guarded
     }
-    return getAuth().handler(restored)
+    return getAuth().handler(guarded)
   },
 }

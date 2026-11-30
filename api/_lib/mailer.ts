@@ -47,11 +47,31 @@ function checkLink(url: string): void {
   }
 }
 
+// The name is chosen by whoever signed up, so a reset email to someone else must not carry
+// line breaks, long text or anything link-like from it.
+function safeName(name: string): string {
+  let spaced = ''
+  for (const char of name) {
+    const code = char.charCodeAt(0)
+    if (code < 0x20 || code === 0x7f) {
+      spaced += ' '
+    } else {
+      spaced += char
+    }
+  }
+  const flat = spaced.replace(/\s+/g, ' ').trim()
+  if (/:\/\/|www\.|@|\b(https?|ftp):/i.test(flat)) {
+    return ''
+  }
+  return flat.slice(0, 50).trim()
+}
+
 export function buildPasswordResetEmail(name: string, url: string): BuiltEmail {
   checkLink(url)
   let greeting = 'Hi,'
-  if (name.trim() !== '') {
-    greeting = `Hi ${name.trim()},`
+  const shown = safeName(name)
+  if (shown !== '') {
+    greeting = `Hi ${shown},`
   }
   const text = [
     greeting,

@@ -5,6 +5,8 @@ export type AuthConfig = {
   captcha: { enabled: boolean; secretKey: string | null }
   google: { enabled: boolean; clientId: string | null; clientSecret: string | null }
   mail: { mode: 'smtp' | 'console' | 'none'; user: string | null; password: string | null }
+  // Tests only; readAuthEnv never sets it, so MAIL_DAILY_CAP applies.
+  mailDailyCap?: number
 }
 
 // Only for local work without a secret; never accepted in production.
@@ -71,6 +73,9 @@ export function readAuthEnv(
   let captcha: AuthConfig['captcha'] = { enabled: true, secretKey: turnstile }
   if (turnstile === '') {
     captcha = { enabled: false, secretKey: null }
+    if (isProduction && clean(env.ALLOW_NO_CAPTCHA) !== '1') {
+      errors.push('TURNSTILE_SECRET_KEY is required in production (ALLOW_NO_CAPTCHA=1 turns the bot check off on purpose)')
+    }
     warnings.push('TURNSTILE_SECRET_KEY is not set, so sign-up has no bot check')
   }
 
@@ -110,4 +115,12 @@ export function readAuthEnv(
     config: { secret, baseUrl, databaseUrl, captcha, google, mail },
     warnings,
   }
+}
+
+// Vercel previews count as production: same https, secret and mail rules as the live site.
+export function isProductionRuntime(env: Record<string, string | undefined>): boolean {
+  if (env.VERCEL_ENV === 'production' || env.NODE_ENV === 'production') {
+    return true
+  }
+  return clean(env.VERCEL) !== ''
 }

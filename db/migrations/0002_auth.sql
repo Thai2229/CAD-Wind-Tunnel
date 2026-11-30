@@ -11,7 +11,7 @@ create table if not exists "user" (
   "id"            text primary key,
   "name"          text not null,
   "email"         text not null unique,
-  "emailVerified" boolean not null,
+  "emailVerified" boolean not null default false,
   "image"         text,
   "createdAt"     timestamptz not null default current_timestamp,
   "updatedAt"     timestamptz not null default current_timestamp
@@ -61,6 +61,25 @@ create table if not exists "rateLimit" (
   "lastRequest" bigint not null
 );
 
+-- Better Auth stores emails in lower case; the constraint keeps it true for anything else that writes here.
+-- The guard makes this file re-runnable (add constraint has no "if not exists").
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'user_email_lower_check' and conrelid = '"user"'::regclass) then
+    alter table "user" add constraint user_email_lower_check check ("email" = lower("email"));
+  end if;
+end $$;
+alter table "user" alter column "emailVerified" set default false;
+
+-- Per-email and daily-mail limits (api/_lib/throttle.ts). Keys are keyed hashes, never addresses.
+create table if not exists "authThrottle" (
+  "key"         text primary key,
+  "count"       integer not null,
+  "windowStart" timestamptz not null
+);
+
 create index if not exists "session_userId_idx" on "session" ("userId");
 create index if not exists "account_userId_idx" on "account" ("userId");
 create index if not exists "verification_identifier_idx" on "verification" ("identifier");
+create unique index if not exists "account_providerId_accountId_idx" on "account" ("providerId", "accountId");
+create index if not exists "rateLimit_lastRequest_idx" on "rateLimit" ("lastRequest");
+create index if not exists "authThrottle_windowStart_idx" on "authThrottle" ("windowStart");

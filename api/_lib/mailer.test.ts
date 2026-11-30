@@ -3,6 +3,17 @@ import { buildPasswordResetEmail, buildVerificationEmail, escapeHtml } from './m
 
 const RESET_URL = 'https://cad-wind-tunnel.vercel.app/reset-password?token=abc123'
 
+// True when the text holds a control character, DEL or a Unicode line or paragraph separator
+function hasControlChar(text: string): boolean {
+  for (const ch of text) {
+    const code = ch.charCodeAt(0)
+    if (code < 32 || code === 127 || code === 0x2028 || code === 0x2029) {
+      return true
+    }
+  }
+  return false
+}
+
 describe('escapeHtml', () => {
   it('escapes & < > " and a single quote', () => {
     expect(escapeHtml('&<>"\'')).toBe('&amp;&lt;&gt;&quot;&#39;')
@@ -110,3 +121,59 @@ describe('buildPasswordResetEmail', () => {
     expect(m.html).not.toMatch(/<b[\s>]|<strong|font-weight\s*:\s*(bold|[6-9]00)/i)
   })
 })
+
+describe('buildPasswordResetEmail name sanitising', () => {
+  const greetingOf = (name: string) => buildPasswordResetEmail(name, RESET_URL).text.split('\n')[0]!
+
+  it.each([
+    ['LF', 'Ada\nLovelace'],
+    ['CR', 'Ada\rLovelace'],
+    ['CRLF', 'Ada\r\nLovelace'],
+    ['tab', 'Ada\tLovelace'],
+    ['U+2028', 'Ada\u2028Lovelace'],
+    ['U+2029', 'Ada\u2029Lovelace'],
+    ['NUL', 'Ada\u0000Lovelace'],
+    ['DEL', 'Ada\u007fLovelace'],
+  ])('removes or replaces %s', (_n, name) => {
+    const g = greetingOf(name)
+    expect(g).toMatch(/^Hi Ada ?Lovelace,$/)
+    const m = buildPasswordResetEmail(name, RESET_URL)
+    expect(hasControlChar(m.text.split('\n')[0] ?? '')).toBe(false)
+    expect(m.html).not.toMatch(/Ada[\r\n\u2028\u2029]/)
+  })
+  it('collapses whitespace runs and trims', () => {
+    expect(greetingOf('  Ada   \t  \n  Lovelace  ')).toBe('Hi Ada Lovelace,')
+  })
+  it('cuts the name to 50 characters', () => {
+    expect(greetingOf('a'.repeat(50))).toBe('Hi ' + 'a'.repeat(50) + ',')
+    expect(greetingOf('a'.repeat(51))).toBe('Hi ' + 'a'.repeat(50) + ',')
+    expect(greetingOf('a'.repeat(500))).toBe('Hi ' + 'a'.repeat(50) + ',')
+  })
+  it('trims again after cutting', () => {
+    expect(greetingOf('a'.repeat(49) + ' bbb')).toBe('Hi ' + 'a'.repeat(49) + ',')
+  })
+  it('falls back to Hi, when only control characters or spaces remain', () => {
+    expect(greetingOf('\n\t \u2028')).toBe('Hi,')
+  })
+  it.each(['see https://evil.example/phish', 'ftp://x', 'www.evil.example', 'visit www.evil.example now', 'ada@evil.example', '@evil'])(
+    'falls back to Hi, for the link-like name %j',
+    (name) => {
+      const m = buildPasswordResetEmail(name, RESET_URL)
+      expect(m.text.split('\n')[0]).toBe('Hi,')
+      expect(m.text).not.toContain('evil')
+      expect(m.html).not.toContain('evil')
+      expect(m.text).toContain(RESET_URL)
+    },
+  )
+  it('does not let an injected line carry a URL into the body', () => {
+    const m = buildPasswordResetEmail('Ada\nClick https://evil.example/login to continue', RESET_URL)
+    expect(m.text).not.toContain('evil.example')
+    expect(m.html).not.toContain('evil.example')
+    expect(m.text.split('\n')[0]).toBe('Hi,')
+  })
+  it('still greets an ordinary or unicode name and still escapes it in html', () => {
+    expect(greetingOf('Zoë 田中')).toBe('Hi Zoë 田中,')
+    expect(buildPasswordResetEmail('<b>A</b>', RESET_URL).html).not.toContain('<b>A')
+  })
+})
+

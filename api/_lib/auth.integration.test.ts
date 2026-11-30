@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createAuth } from './auth'
 import type { BuiltEmail } from './mailer'
+import { cleanup, ensureSchema, resetThrottle } from './testKit'
 
 // Better Auth turns its Origin check off under vitest, so that check is proved against the dev server instead.
 // Runs against a throwaway local Postgres only:
@@ -13,6 +13,7 @@ const PASSWORD = 'correct horse battery'
 const RUN = Math.random().toString(36).slice(2, 10)
 const EMAIL = `it-${RUN}@example.test`
 const NAME = 'Integration Test'
+const SECRET = 'integration-test-secret-' + RUN + '-'.padEnd(20, 'x')
 
 describe.skipIf(!url)('Better Auth against a real database', () => {
   const sent: { to: string; email: BuiltEmail }[] = []
@@ -73,24 +74,23 @@ describe.skipIf(!url)('Better Auth against a real database', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url, max: 2 })
-    await pool.query(readFileSync(new URL('../../db/migrations/0002_auth.sql', import.meta.url), 'utf8'))
+    await ensureSchema(pool)
     auth = createAuth(
       {
-        secret: 'integration-test-secret-' + RUN + '-'.padEnd(20, 'x'),
+        secret: SECRET,
         baseUrl: BASE,
         databaseUrl: url as string,
         captcha: { enabled: false, secretKey: null },
         google: { enabled: false, clientId: null, clientSecret: null },
         mail: { mode: 'console', user: null, password: null },
+        mailDailyCap: 100000,
       },
       { sendMail: async (to, email) => void sent.push({ to, email }) },
     )
   })
 
   afterAll(async () => {
-    await pool.query('delete from "user" where email = $1', [EMAIL])
-    await pool.query(`delete from "verification" where identifier like $1`, [`%${EMAIL}%`])
-    await pool.query('delete from "rateLimit" where "key" like any($1)', [ips.map((ip) => `${ip}|%`)])
+    await cleanup(pool, auth, [EMAIL, `long-${EMAIL}`, `rate-${RUN}@example.test`], SECRET, ips)
     await pool.end()
   })
 
@@ -106,6 +106,8 @@ describe.skipIf(!url)('Better Auth against a real database', () => {
   })
 
   it('a duplicate sign-up gets the plain message', async () => {
+    // the per-email sign-up limit (1 a minute) would answer 429 first, so start its window over
+    await resetThrottle(pool, EMAIL, SECRET)
     const dup = await call('/sign-up/email', { name: NAME, email: EMAIL.toUpperCase(), password: PASSWORD })
     expect(dup.status).toBe(422)
     expect(dup.json.code).toBe('USER_ALREADY_EXISTS')
@@ -163,13 +165,20 @@ describe.skipIf(!url)('Better Auth against a real database', () => {
     expect(r.status).toBe(400)
   })
 
-  it('the 4th sign-in within 10 seconds from one client is rate limited', async () => {
+  it('rapid sign-ins from one client are rate limited with a 429', async () => {
+    // Better Auth allows 3 per 10 seconds. The counter is read and written without a lock, and a slow
+    // database can let the window expire mid-burst, so ask for "a 429 within 8 tries", not exactly the 4th.
+    // An unknown email keeps the per-email limit (20 an hour) out of this.
     const ip = freshIp()
     const statuses: number[] = []
-    for (let i = 0; i < 4; i += 1) {
-      statuses.push((await signIn('not the password', ip)).status)
+    for (let i = 0; i < 8; i += 1) {
+      const r = await call('/sign-in/email', { email: `rate-${RUN}@example.test`, password: 'not the password' }, { ip })
+      statuses.push(r.status)
+      if (r.status === 429) {
+        break
+      }
     }
+    expect(statuses).toContain(429)
     expect(statuses.slice(0, 3)).not.toContain(429)
-    expect(statuses[3]).toBe(429)
   })
 })

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs'
 import { Pool } from 'pg'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createAuth } from './auth'
 import type { AuthConfig } from './authEnv'
+import { cleanup, ensureSchema, resetThrottle } from './testKit'
 
 // Proves the order of the sign-up checks with the real captcha plugin: the captcha first, then
 // "mail configured", then "email already exists". Cloudflare's siteverify call is stubbed.
@@ -14,12 +14,13 @@ const EXISTING = `cap-existing-${RUN}@example.test`
 const NEW = `cap-new-${RUN}@example.test`
 const NONE = `cap-none-${RUN}@example.test`
 const PASSWORD = 'correct horse battery'
+const SECRET = 'captcha-test-secret-' + RUN + '-'.padEnd(20, 'x')
 
 describe.skipIf(!url)('sign-up check order with captcha', () => {
   let pool: Pool
   let auth: ReturnType<typeof createAuth>
   let authNoMail: ReturnType<typeof createAuth>
-  let verdict = { success: true }
+  let verdict: Record<string, unknown> = { success: true, hostname: 'localhost' }
   let siteverifyCalls = 0
   let n = 0
   const ips: string[] = []
@@ -27,12 +28,13 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
 
   function config(mode: AuthConfig['mail']['mode']): AuthConfig {
     return {
-      secret: 'captcha-test-secret-' + RUN + '-'.padEnd(20, 'x'),
+      secret: SECRET,
       baseUrl: BASE,
       databaseUrl: url as string,
       captcha: { enabled: true, secretKey: 'test-turnstile-secret' },
       google: { enabled: false, clientId: null, clientSecret: null },
       mail: { mode, user: null, password: null },
+      mailDailyCap: 100000,
     }
   }
 
@@ -61,7 +63,7 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url, max: 2 })
-    await pool.query(readFileSync(new URL('../../db/migrations/0002_auth.sql', import.meta.url), 'utf8'))
+    await ensureSchema(pool)
     auth = createAuth(config('console'), { sendMail: async () => {} })
     authNoMail = createAuth(config('none'))
     globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -72,20 +74,18 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
       return realFetch(input, init)
     }) as typeof fetch
     // an existing account, made through the real flow with a valid captcha
-    verdict = { success: true }
+    verdict = { success: true, hostname: 'localhost' }
     expect((await signUp(auth, EXISTING, true)).status).toBe(200)
   })
 
   afterEach(() => {
-    verdict = { success: true }
+    verdict = { success: true, hostname: 'localhost' }
   })
 
   afterAll(async () => {
     globalThis.fetch = realFetch
     vi.restoreAllMocks()
-    await pool.query('delete from "user" where email = any($1)', [[EXISTING, NEW, NONE]])
-    await pool.query('delete from "verification" where identifier = any($1)', [[EXISTING, NEW, NONE]])
-    await pool.query('delete from "rateLimit" where "key" like any($1)', [ips.map((ip) => `${ip}|%`)])
+    await cleanup(pool, auth, [EXISTING, NEW, NONE], SECRET, ips)
     await pool.end()
   })
 
@@ -99,9 +99,11 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
   })
 
   it('gives the captcha error, not USER_ALREADY_EXISTS, for an existing email without a valid captcha', async () => {
+    await resetThrottle(pool, EXISTING, SECRET)
     const noHeader = await signUp(auth, EXISTING, false)
     expect(noHeader.json.code).toBe('MISSING_RESPONSE')
     verdict = { success: false }
+    await resetThrottle(pool, EXISTING, SECRET)
     const failed = await signUp(auth, EXISTING, true)
     expect(failed.status).toBe(403)
     expect(failed.json.code).not.toBe('USER_ALREADY_EXISTS')
@@ -109,6 +111,7 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
   })
 
   it('with a valid captcha a duplicate says so and a new email proceeds', async () => {
+    await resetThrottle(pool, EXISTING, SECRET)
     const dup = await signUp(auth, EXISTING, true)
     expect(dup.status).toBe(422)
     expect(dup.json.code).toBe('USER_ALREADY_EXISTS')
@@ -119,6 +122,13 @@ describe.skipIf(!url)('sign-up check order with captcha', () => {
 
   it('refuses when siteverify says success:false, and creates no user', async () => {
     verdict = { success: false }
+    const r = await signUp(auth, NONE, true)
+    expect(r.status).toBe(403)
+    expect(await userCount(NONE)).toBe(0)
+  })
+
+  it('refuses a token issued for another hostname', async () => {
+    verdict = { success: true, hostname: 'evil.example' }
     const r = await signUp(auth, NONE, true)
     expect(r.status).toBe(403)
     expect(await userCount(NONE)).toBe(0)

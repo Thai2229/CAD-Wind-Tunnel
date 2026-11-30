@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readAuthEnv } from './authEnv'
+import { isProductionRuntime, readAuthEnv } from './authEnv'
 
 const SECRET = 'S3CRET-' + 'x'.repeat(40) + '-DISTINCT'
 const DB = 'postgres://dbuser:DBPASS-9f8e7d@db.example.test/neondb?sslmode=require'
@@ -14,6 +14,8 @@ const base = {
   BETTER_AUTH_SECRET: SECRET,
   BETTER_AUTH_URL: 'https://cad-wind-tunnel.vercel.app',
   DATABASE_URL: DB,
+  // production needs a captcha key unless this is set; most tests here are not about the captcha
+  ALLOW_NO_CAPTCHA: '1',
 }
 
 function ok(env: Record<string, string | undefined>, prod: boolean) {
@@ -160,7 +162,7 @@ describe('captcha', () => {
     expect(r.warnings.join(' ')).not.toMatch(/TURNSTILE/)
   })
   it.each([undefined, '', '   '])('is disabled with a warning when %j', (v) => {
-    const r = ok({ ...base, TURNSTILE_SECRET_KEY: v }, true)
+    const r = ok({ ...base, TURNSTILE_SECRET_KEY: v }, true) // base sets ALLOW_NO_CAPTCHA
     expect(r.config.captcha).toEqual({ enabled: false, secretKey: null })
     expect(r.warnings.join(' ')).toMatch(/TURNSTILE/)
   })
@@ -258,5 +260,56 @@ describe('error accumulation and secrecy', () => {
         if (!r.ok) expect(r.errors.length).toBeGreaterThan(0)
       }
     }
+  })
+})
+
+describe('captcha in production', () => {
+  const noCaptcha = { ...base, ALLOW_NO_CAPTCHA: undefined }
+
+  it.each([undefined, '', '   '])('is an error naming only the variable when the key is %j', (v) => {
+    const e = bad({ ...noCaptcha, TURNSTILE_SECRET_KEY: v }, true)
+    expect(e.join(' ')).toMatch(/TURNSTILE_SECRET_KEY/)
+    expect(leaks(e)).toEqual([])
+  })
+  it('stays a warning outside production', () => {
+    const r = ok({ ...noCaptcha, TURNSTILE_SECRET_KEY: undefined }, false)
+    expect(r.config.captcha).toEqual({ enabled: false, secretKey: null })
+    expect(r.warnings.join(' ')).toMatch(/TURNSTILE/)
+  })
+  it.each(['1', ' 1 ', '\t1\n'])('ALLOW_NO_CAPTCHA %j downgrades it to a warning in production', (v) => {
+    const r = ok({ ...noCaptcha, ALLOW_NO_CAPTCHA: v }, true)
+    expect(r.config.captcha.enabled).toBe(false)
+    expect(r.warnings.join(' ')).toMatch(/TURNSTILE/)
+  })
+  it.each(['0', 'true', 'yes', '11', '', 'TRUE', 'on'])('ALLOW_NO_CAPTCHA %j does not downgrade the error', (v) => {
+    expect(bad({ ...noCaptcha, ALLOW_NO_CAPTCHA: v }, true).join(' ')).toMatch(/TURNSTILE_SECRET_KEY/)
+  })
+  it('does not need the opt-out when a key is set', () => {
+    expect(ok({ ...noCaptcha, TURNSTILE_SECRET_KEY: TURN }, true).config.captcha.enabled).toBe(true)
+  })
+  it('adds the captcha error to the other errors', () => {
+    const e = bad({ ...noCaptcha, DATABASE_URL: undefined }, true)
+    expect(e.join(' ')).toMatch(/DATABASE_URL/)
+    expect(e.join(' ')).toMatch(/TURNSTILE_SECRET_KEY/)
+  })
+})
+
+describe('isProductionRuntime', () => {
+  it.each([
+    [{ VERCEL_ENV: 'production' }, true],
+    [{ NODE_ENV: 'production' }, true],
+    [{ VERCEL: '1' }, true],
+    [{ VERCEL: '1', VERCEL_ENV: 'preview' }, true],
+    [{ VERCEL: 'anything' }, true],
+    [{ VERCEL_ENV: 'production', NODE_ENV: 'development' }, true],
+    [{}, false],
+    [{ NODE_ENV: 'development' }, false],
+    [{ NODE_ENV: 'test' }, false],
+    [{ VERCEL_ENV: 'development' }, false],
+    [{ VERCEL: '' }, false],
+    [{ VERCEL: '   ' }, false],
+    [{ VERCEL: undefined, NODE_ENV: undefined }, false],
+  ] as [Record<string, string | undefined>, boolean][])('%j gives %s', (env, expected) => {
+    expect(isProductionRuntime(env)).toBe(expected)
   })
 })
