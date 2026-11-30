@@ -1,4 +1,5 @@
 import type { BufferGeometry } from 'three'
+import { cpFromUpwindCos, type Vec3 } from './flowField'
 
 export const CP_MIN = -1.25
 export const CP_MAX = 1
@@ -25,15 +26,13 @@ export function cpColor(cp: number, out: [number, number, number] = [0, 0, 0]): 
 
 const rgb: [number, number, number] = [0, 0, 0]
 
-// Writes per-vertex Cp colors for a geometry rotated by yaw (radians) about Y.
-// Wind is +X, so cos(angle) is the rotated normal's x component: nx*cos(yaw) + nz*sin(yaw).
-// Same math as surfacePressureCoefficient, inlined to avoid per-vertex allocations.
-export function applyPressureColors(geometry: BufferGeometry, yaw: number) {
+// Writes per-vertex Cp colors. wind is the unit direction the wind blows, in the model's own frame,
+// so the cosine toward the wind is -(n . wind) / |n|. Same Cp as surfacePressureCoefficient
+// (shared cpFromUpwindCos), without per-vertex allocations.
+export function applyPressureColors(geometry: BufferGeometry, wind: Vec3) {
   const normal = geometry.getAttribute('normal')
   const color = geometry.getAttribute('color')
   if (!normal || !color) return
-  const c = Math.cos(yaw)
-  const s = Math.sin(yaw)
   for (let i = 0; i < normal.count; i++) {
     const nx = normal.getX(i)
     const ny = normal.getY(i)
@@ -41,8 +40,7 @@ export function applyPressureColors(geometry: BufferGeometry, yaw: number) {
     const len2 = nx * nx + ny * ny + nz * nz
     let cp = 0
     if (len2 > 0) {
-      const wx = nx * c + nz * s
-      cp = 1 - 2.25 * (1 - (wx * wx) / len2)
+      cp = cpFromUpwindCos(-(nx * wind[0] + ny * wind[1] + nz * wind[2]) / Math.sqrt(len2))
     }
     cpColor(cp, rgb)
     color.setXYZ(i, rgb[0], rgb[1], rgb[2])

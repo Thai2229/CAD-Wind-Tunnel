@@ -1,14 +1,20 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState, type DragEvent } from 'react'
 import { TURNTABLE_TOP } from './lib/tunnel'
 import { TunnelScene } from './components/TunnelScene'
 import { ControlPanel, type Readouts } from './components/ControlPanel'
 import { UploadOverlay } from './components/UploadOverlay'
-import { dragForce, dynamicPressure, frontalAreaFromBox, reynoldsNumber, unitToMeters, type LengthUnit } from './lib/aero'
+import { dragForce, dynamicPressure, reynoldsNumber, unitToMeters, type LengthUnit } from './lib/aero'
 import type { Obstacle, Vec3 } from './lib/flowField'
 import { loadModel, suggestedUnit, type LoadedModel } from './lib/loadModel'
+import { authOrigin } from './lib/authOrigin'
+import { AccountBoundary } from './components/AccountBoundary'
 import { validateUpload } from './lib/validateUpload'
 import { cx } from './lib/cx'
+import { frontalAreaFromBoxRotation, lengthAlongWind, rotatedHalfExtents, windDirectionInModelFrame } from './lib/windDirection'
 import './App.css'
+
+// The account UI (and the auth SDK) is only loaded when this build has an Auth URL.
+const AccountPanel = lazy(() => import('./components/AccountPanel'))
 
 // No model: a negligible obstacle far from the flow gives uniform straight streams.
 const NO_OBSTACLE: Obstacle = { center: [0, -100, 0], halfExtents: [0.01, 0.01, 0.01] }
@@ -23,7 +29,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [speed, setSpeed] = useState(25)
-  const [yaw, setYaw] = useState(0)
+  const [azimuth, setAzimuth] = useState(0)
+  const [elevation, setElevation] = useState(0)
   const [unit, setUnit] = useState<LengthUnit>('mm')
   const [cd, setCd] = useState(1)
   const [showStreamlines, setShowStreamlines] = useState(true)
@@ -31,6 +38,7 @@ export default function App() {
   const [showPressure, setShowPressure] = useState(true)
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
+  const abort = useRef<AbortController | null>(null)
 
   const handleFiles = async (files: ArrayLike<File>) => {
     const result = validateUpload(files)
@@ -42,13 +50,17 @@ export default function App() {
     setLoading(true)
     requestId.current += 1
     const id = requestId.current
+    // terminate a stale STEP/IGES parse right away
+    abort.current?.abort()
+    const controller = new AbortController()
+    abort.current = controller
     try {
-      const loaded = await loadModel(result.file, result.extension)
+      const loaded = await loadModel(result.file, result.extension, { signal: controller.signal })
       if (id !== requestId.current) return
       setModel(loaded)
       setUnit(suggestedUnit(result.extension))
     } catch (e) {
-      if (id !== requestId.current) return
+      if (id !== requestId.current || (e instanceof DOMException && e.name === 'AbortError')) return
       let message = 'Could not read this file.'
       if (e instanceof Error) message = e.message
       setError(message)
@@ -63,26 +75,27 @@ export default function App() {
     void handleFiles(e.dataTransfer.files)
   }
 
-  const yawRad = (yaw * Math.PI) / 180
+  // the flow sees the rotated model's world-aligned bounding box, resting on the turntable
   const obstacle = useMemo<Obstacle>(() => {
     if (!model) return NO_OBSTACLE
     const [sx, sy, sz] = model.displaySize
-    const c = Math.abs(Math.cos(yawRad))
-    const s = Math.abs(Math.sin(yawRad))
-    const half: Vec3 = [(sx * c + sz * s) / 2, sy / 2, (sx * s + sz * c) / 2]
+    const half = rotatedHalfExtents([sx / 2, sy / 2, sz / 2], azimuth, elevation)
     // flat models keep a tiny thickness so the flow field stays finite
     const min = Math.max(1e-3 * Math.max(...half), 1e-6)
     const clamped: Vec3 = [Math.max(half[0], min), Math.max(half[1], min), Math.max(half[2], min)]
-    return { center: [0, sy / 2 + TURNTABLE_TOP, 0], halfExtents: clamped }
-  }, [model, yawRad])
+    return { center: [0, half[1] + TURNTABLE_TOP, 0], halfExtents: clamped }
+  }, [model, azimuth, elevation])
+
+  let proportions: Vec3 | null = null
+  if (model) proportions = model.displaySize
 
   const q = dynamicPressure(speed)
   let readouts: Readouts = { size: '—', frontalArea: '—', dynamicPressure: fmt(q, 1), drag: '—', reynolds: '—' }
   if (model) {
     const k = unitToMeters(unit)
     const size: Vec3 = [model.rawSize[0] * k, model.rawSize[1] * k, model.rawSize[2] * k]
-    const area = frontalAreaFromBox(size, yaw)
-    const length = size[0] * Math.abs(Math.cos(yawRad)) + size[2] * Math.abs(Math.sin(yawRad))
+    const area = frontalAreaFromBoxRotation(size, azimuth, elevation)
+    const length = lengthAlongWind(size, windDirectionInModelFrame(azimuth, elevation))
     readouts = {
       size: size.map((v) => fmt(v, 3)).join(' × '),
       frontalArea: fmt(area, 4),
@@ -90,6 +103,18 @@ export default function App() {
       drag: fmt(dragForce({ speed, cd, frontalArea: area }), 2),
       reynolds: reynoldsNumber(speed, length).toExponential(2),
     }
+  }
+
+  let account = null
+  // same test as the CSP uses, so a URL the policy would reject shows no form
+  if (authOrigin(import.meta.env.VITE_NEON_AUTH_URL) !== null) {
+    account = (
+      <AccountBoundary>
+        <Suspense fallback={null}>
+          <AccountPanel />
+        </Suspense>
+      </AccountBoundary>
+    )
   }
 
   return (
@@ -109,7 +134,8 @@ export default function App() {
           model={model}
           obstacle={obstacle}
           speed={speed}
-          yaw={yawRad}
+          azimuth={azimuth}
+          elevation={elevation}
           showStreamlines={showStreamlines}
           showParticles={showParticles}
           showPressure={showPressure}
@@ -125,7 +151,7 @@ export default function App() {
           ref={input}
           type="file"
           hidden
-          accept=".stl,.obj,.glb,.ply"
+          accept=".stl,.obj,.glb,.ply,.step,.stp,.iges,.igs"
           onChange={(e) => {
             void handleFiles(e.target.files ?? [])
             e.target.value = ''
@@ -133,9 +159,11 @@ export default function App() {
         />
       </main>
       <ControlPanel
+        account={account}
         fileName={model && model.name}
         onRemove={() => {
           requestId.current += 1
+          abort.current?.abort()
           setLoading(false)
           setModel(null)
           setError(null)
@@ -143,8 +171,13 @@ export default function App() {
         onBrowse={() => input.current?.click()}
         speed={speed}
         setSpeed={setSpeed}
-        yaw={yaw}
-        setYaw={setYaw}
+        azimuth={azimuth}
+        elevation={elevation}
+        setWind={(a, e) => {
+          setAzimuth(a)
+          setElevation(e)
+        }}
+        proportions={proportions}
         unit={unit}
         setUnit={setUnit}
         cd={cd}

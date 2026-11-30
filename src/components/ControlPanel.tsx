@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { LengthUnit } from '../lib/aero'
+import type { Vec3 } from '../lib/flowField'
 import { PressureLegend } from './PressureLegend'
+import { WindInset } from './WindInset'
 
 export type Readouts = {
   size: string
@@ -11,13 +13,16 @@ export type Readouts = {
 }
 
 type Props = {
+  account?: ReactNode
   fileName: string | null
   onRemove: () => void
   onBrowse: () => void
   speed: number
   setSpeed: (v: number) => void
-  yaw: number
-  setYaw: (v: number) => void
+  azimuth: number
+  elevation: number
+  setWind: (azimuth: number, elevation: number) => void
+  proportions: Vec3 | null
   unit: LengthUnit
   setUnit: (u: LengthUnit) => void
   cd: number
@@ -97,6 +102,13 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   )
 }
 
+const PRESETS: [string, number, number][] = [
+  ['Head on', 0, 0],
+  ['Side', 90, 0],
+  ['Rear', 180, 0],
+  ['From above', 0, 90],
+]
+
 export function ControlPanel(p: Props) {
   const rows: [string, string, string][] = [
     ['Model size', p.readouts.size, 'm'],
@@ -111,6 +123,8 @@ export function ControlPanel(p: Props) {
         <h1>CAD Wind Tunnel</h1>
         <p>Low-speed test section, +X flow</p>
       </header>
+
+      {p.account}
 
       <section className="group">
         <h2>Model</h2>
@@ -140,9 +154,43 @@ export function ControlPanel(p: Props) {
       </section>
 
       <section className="group">
+        <h2>Wind from</h2>
+        <WindInset azimuth={p.azimuth} elevation={p.elevation} proportions={p.proportions} />
+        <SliderField
+          id="azimuth"
+          label="Azimuth"
+          unit="deg"
+          min={-180}
+          max={180}
+          step={1}
+          value={p.azimuth}
+          onChange={(v) => p.setWind(v, p.elevation)}
+        />
+        <SliderField
+          id="elevation"
+          label="Elevation"
+          unit="deg"
+          min={-90}
+          max={90}
+          step={1}
+          value={p.elevation}
+          onChange={(v) => p.setWind(p.azimuth, v)}
+        />
+        <div className="presets" role="group" aria-label="Wind direction presets">
+          {PRESETS.map(([name, az, el]) => (
+            <button key={name} type="button" className="btn" onClick={() => p.setWind(az, el)}>
+              {name}
+            </button>
+          ))}
+          <button type="button" className="btn" onClick={() => p.setWind(0, 0)}>
+            Reset
+          </button>
+        </div>
+      </section>
+
+      <section className="group">
         <h2>Test conditions</h2>
         <SliderField id="speed" label="Wind speed" unit="m/s" min={0} max={60} step={1} value={p.speed} onChange={p.setSpeed} />
-        <SliderField id="yaw" label="Yaw angle" unit="deg" min={-90} max={90} step={1} value={p.yaw} onChange={p.setYaw} />
         <div className="field">
           <label htmlFor="cd">Drag coefficient Cd</label>
           <NumberInput id="cd" value={p.cd} min={0} max={Infinity} step={0.05} onChange={p.setCd} />

@@ -312,3 +312,113 @@ select {
     border-top: 1px solid var(--line);
   }
 }
+
+/* account */
+input[type='text'],
+input[type='email'],
+input[type='password'] {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field-error {
+  margin: 0;
+  min-height: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.field-error:empty {
+  display: none;
+}
+
+.form-error {
+  margin: 8px 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  background: oklch(0.25 0.06 25);
+  border: 1px solid var(--danger);
+  border-radius: 3px;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.account-submit {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.account-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.account-email {
+  margin: 2px 0 10px;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.group > .hint {
+  margin-top: 10px;
+}
+
+/* wind direction */
+.wind-inset {
+  margin: 0 0 12px;
+}
+
+.wind-dials {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.wind-dial {
+  width: 100%;
+  height: auto;
+  max-height: 150px;
+}
+
+.wind-dial-title {
+  font: 10px var(--sans);
+  fill: var(--muted);
+}
+
+.wind-inset figcaption {
+  margin-top: 4px;
+  text-align: center;
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 4px;
+}
