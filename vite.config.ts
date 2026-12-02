@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 import { authOrigin } from './src/lib/authOrigin.ts'
+import { authDevPlugin } from './vite.authDev.ts'
 
 // No 'unsafe-eval' here: occt-import-js needs it, so it runs in a worker whose script gets its own looser CSP header (see vercel.json).
 function policy(authUrl: string | undefined): string {
@@ -34,7 +35,15 @@ function cspPlugin(authUrl: string | undefined): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
-  return { plugins: [react(), cspPlugin(env.VITE_NEON_AUTH_URL)] }
+  const plugins = [react(), cspPlugin(env.VITE_NEON_AUTH_URL)]
+  // Only for `npm run dev` (not build, not vitest), and only if .env.auth.local exists
+  if (command === 'serve' && mode === 'development') {
+    const authDev = authDevPlugin()
+    if (authDev) {
+      plugins.push(authDev)
+    }
+  }
+  return { plugins }
 })
