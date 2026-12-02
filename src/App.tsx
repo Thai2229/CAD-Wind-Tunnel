@@ -39,8 +39,8 @@ export default function App() {
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
   const abort = useRef<AbortController | null>(null)
-  // null until /api/auth-config answers; stays null on a static deploy or when the server is down
-  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
+  // undefined while /api/auth-config is being asked; null (and nothing rendered) if sign-in is not set up or the server is down
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null | undefined>(undefined)
   useEffect(() => {
     let alive = true
     void fetchAuthConfig().then((config) => {
@@ -117,6 +117,9 @@ export default function App() {
   }
 
   let account = null
+  // reserve the account section's height while the probe is pending, so the panel does not jump when it answers;
+  // dropped again as soon as the probe fails, so the anonymous layout is unchanged
+  if (authConfig === undefined) account = <div className="account-placeholder" aria-hidden="true" />
   if (authConfig) {
     account = (
       <AccountBoundary>

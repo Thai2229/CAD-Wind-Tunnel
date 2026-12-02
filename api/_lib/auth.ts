@@ -62,7 +62,9 @@ type GuardOptions = {
 
 // Checks that run before and after Better Auth's own sign-up and code endpoints. It is a plugin placed
 // after the captcha plugin because Better Auth runs options.hooks.before first and plugin hooks in
-// array order; this way bots cannot use any of it to learn which emails are registered.
+// array order. With the captcha on, a bot cannot use any of these checks to learn which emails are registered without
+// first solving a challenge. Without the captcha (ALLOW_NO_CAPTCHA, or outside production with no Turnstile key) only the
+// per-email limit applies, and the 422 "already exists" answer is open to anyone who can send requests.
 function guardPlugin({ pool, throttleKey, budget }: GuardOptions, mailMode: AuthConfig['mail']['mode']) {
   const tooMany = () => new APIError('TOO_MANY_REQUESTS', { message: 'Too many requests. Please try again later.' })
 

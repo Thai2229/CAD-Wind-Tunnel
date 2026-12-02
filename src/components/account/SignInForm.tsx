@@ -12,14 +12,16 @@ import { focusField } from './helpers'
 type Props = {
   config: AuthConfig
   notice: string | null
+  /** the address typed on another screen, so Back does not lose it */
+  initialEmail: string
   /** an unverified account signed in: the server has mailed a new code */
   onNeedsVerify: (email: string) => void
   onForgot: () => void
   onSignedIn: () => void
 }
 
-export function SignInForm({ config, notice, onNeedsVerify, onForgot, onSignedIn }: Props) {
-  const [email, setEmail] = useState('')
+export function SignInForm({ config, notice, initialEmail, onNeedsVerify, onForgot, onSignedIn }: Props) {
+  const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)

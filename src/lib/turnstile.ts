@@ -60,3 +60,22 @@ export const loadTurnstile = createTurnstileLoader({
     document.head.appendChild(tag)
   },
 })
+
+// The three callbacks a widget needs, kept apart from React so they can be tested. A new good token clears any
+// earlier problem message; expiry and errors drop the token.
+export function widgetHandlers(onToken: (token: string | null) => void, setProblem: (message: string | null) => void) {
+  return {
+    callback: (token: string) => {
+      setProblem(null)
+      onToken(token)
+    },
+    expired: () => {
+      onToken(null)
+      setProblem('The bot check expired. Complete it again.')
+    },
+    error: () => {
+      onToken(null)
+      setProblem('The bot check could not run. Retry it.')
+    },
+  }
+}

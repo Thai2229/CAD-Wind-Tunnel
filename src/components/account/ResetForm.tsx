@@ -13,7 +13,8 @@ type Props = {
   onRequestNew: () => void
 }
 
-// Choose a new password after following the reset link. The link's token is used once and then cleared from the address.
+// Choose a new password after following the reset link. The token was read once from the link and is already gone
+// from the address bar; it lives only in memory, so a reload needs a new link.
 export function ResetForm({ token, onDone, onRequestNew }: Props) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')

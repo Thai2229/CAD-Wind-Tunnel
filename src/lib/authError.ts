@@ -9,7 +9,8 @@ const BY_CODE: Record<string, string> = {
   PASSWORD_TOO_LONG: 'Password is too long. Use 128 characters or fewer.',
   INVALID_EMAIL: 'Enter a valid email address.',
   EMAIL_NOT_VERIFIED: 'Verify your email address before signing in.',
-  // the same cases as the @neon/auth SDK names them (it lower-cases and renames Better Auth codes)
+  // aliases kept from the earlier Neon Auth client, which renamed Better Auth codes; the current client does not emit
+  // them, but they are covered by tests and harmless
   INVALID_CREDENTIALS: 'Incorrect email or password.',
   EMAIL_EXISTS: 'An account with this email already exists. Try signing in instead.',
   EMAIL_ADDRESS_INVALID: 'Enter a valid email address.',

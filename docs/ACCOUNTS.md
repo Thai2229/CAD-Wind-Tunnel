@@ -19,7 +19,7 @@ This is the design for letting people sign in and keep a small set of saved mode
 - Better Auth keeps its tables in the same Neon database, in the `public` schema: `db/migrations/0002_auth.sql`. Run it after `0001_models.sql`.
 - Rate limits are stored in the database (table `rateLimit`), so they hold across serverless instances. Sign-in and sign-up keep Better Auth's stricter limit of 3 requests per 10 seconds per client and path. Everything else is 100 per minute. The client address comes from `x-real-ip`, then `x-forwarded-for`, which Vercel sets itself.
 - Rules: password accounts confirm their email with a 6-digit code (10 minutes, 5 attempts) before they can sign in. Google accounts skip the code. A password reset link lasts 1 hour and signs the account out everywhere. Google sign-in links to an existing password account with the same email only when that account's email is confirmed (`requireLocalEmailVerified` is set explicitly; it is also the library default). Names are 1 to 100 characters. No profile image is stored.
-- Sign-up with an email that already has an account gets a plain 422 "An account with this email already exists." This reveals which emails are registered. That was accepted on purpose. The order of checks is: the Turnstile captcha first, then the per-email limit, then this answer, so bots cannot probe emails without a captcha solve. Because of the per-email limit (1 sign-up a minute), a second sign-up for the same email within a minute gets a 429 before it can get the 422.
+- Sign-up with an email that already has an account gets a plain 422 "An account with this email already exists." This reveals which emails are registered. That was accepted on purpose. The order of checks is: the Turnstile captcha first, then the per-email limit, then this answer, so a bot cannot probe emails without a captcha solve. That holds only while the captcha is on: with `ALLOW_NO_CAPTCHA=1` (or outside production without a Turnstile key) only the per-email limit applies, and anyone who can send requests can find out which emails are registered. Because of the per-email limit (1 sign-up a minute), a second sign-up for the same email within a minute gets a 429 before it can get the 422.
 - Deleting an account is not part of this. It comes with the saved-models work, because the S3 files must go first.
 
 ### Limits
@@ -226,6 +226,10 @@ Testing it locally:
 4. To try the Turnstile widget add Cloudflare's public test keys to the same file: `TURNSTILE_SITE_KEY=1x00000000000000000000AA` and `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`. They always pass, and the widget needs a network path to `challenges.cloudflare.com`.
 5. `npm run preview` serves only static files, so the Account section hides itself there.
 
+Reset links and the address bar: when the page opens from a reset link, the app reads `view` and `token` (and `error`, for a link that is expired or already used) once and removes them from the address bar at once, so the token is not kept in the history entry, a bookmark or a reload. The token then lives only in memory, so reloading the page after opening the link needs a new link. Better Auth redirects the browser to `/?view=reset&token=...`, so the token is also present in the server's request logs for that page request. That is limited by the 1 hour expiry and by the token being single use. An expired or used link comes back as `?view=reset&error=INVALID_TOKEN`, and the page then opens the forgot-password screen with "This reset link is invalid or has expired. Request a new one." A reset also signs the account out on every device (`revokeSessionsOnPasswordReset`). If someone is signed in when they open a reset link, the reset form still shows, and a confirmation appears inside the signed-in card or, if the reset ended their session, on the sign-in form.
+
+The page asks `GET /api/auth-config` with a 5 second limit and tries once more after 1 second on a network error, a timeout or a 5xx, so a cold start does not hide the account area. A definite no (404 or an HTML page) is not retried. While it waits the control panel keeps a blank space the height of the account section, and removes it if the probe fails.
+
 Superseded: the Neon Auth setup (the `VITE_NEON_AUTH_URL` variable, `neon neon-auth domain add`, Neon's shared SMTP and the "Verify email at signup" setting) no longer applies. Test accounts made against the Neon Auth branch (named `claude-test-<timestamp>@example.com`) can be deleted from the Neon Console.
 
 ## Sign-in with Google (superseded, Neon Auth)
@@ -266,7 +270,7 @@ At 5 models the Save button is disabled with a short message to delete one first
 ## Changes to the site's security settings (superseded, Neon Auth)
 
 - `connect-src` in the page policy must list the Neon Auth address and the S3 bucket address, and nothing broader. This is the one place the "never uploaded" protection is deliberately loosened, and only for signed-in saves.
-- The sign-in address is public configuration, so it is a `VITE_` variable. The database URL and AWS settings are server-only and never get that prefix.
+- Sign-in needs no public address setting any more: the page calls its own origin (`/api/auth/*`). The one public value, the Turnstile site key, is read from the server at request time. The database URL and AWS settings are server-only and never get a `VITE_` prefix.
 - JWT verification happens only in the API functions. The browser's copy of the token is never trusted for access.
 
 ## Open decisions

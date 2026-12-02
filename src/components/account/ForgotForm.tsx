@@ -11,7 +11,15 @@ import { captchaMisconfigured, focusField } from './helpers'
 // The same wording whether or not the address has an account.
 export const FORGOT_NEUTRAL = 'If that address has an account, a reset link is on its way.'
 
-export function ForgotForm({ config, onBack }: { config: AuthConfig; onBack: () => void }) {
+type Props = {
+  config: AuthConfig
+  /** shown above the form, e.g. when a reset link was dead */
+  startNotice: string | null
+  /** back to sign-in with whatever address was typed */
+  onBack: (email: string) => void
+}
+
+export function ForgotForm({ config, startNotice, onBack }: Props) {
   const [email, setEmail] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -62,6 +70,7 @@ export function ForgotForm({ config, onBack }: { config: AuthConfig; onBack: () 
 
   return (
     <form onSubmit={submit} noValidate>
+      <Notice message={startNotice} />
       <p className="muted">Enter your email and we will send a link to choose a new password.</p>
       <TextField id="account-email" label="Email" type="email" value={email} autoComplete="email" error={errors.email} onChange={setEmail} />
       <TurnstileWidget captcha={config.captcha} onToken={setToken} resetKey={resetKey} unavailable="Password reset is temporarily unavailable." />
@@ -70,7 +79,7 @@ export function ForgotForm({ config, onBack }: { config: AuthConfig; onBack: () 
       <button type="submit" className="btn btn-primary btn-wide" disabled={pending || blocked}>
         {submitLabel}
       </button>
-      <button type="button" className="link-btn" onClick={onBack}>
+      <button type="button" className="link-btn" onClick={() => onBack(email)}>
         Back to sign in
       </button>
     </form>

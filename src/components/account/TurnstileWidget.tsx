@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { loadTurnstile, type TurnstileApi } from '../../lib/turnstile'
+import { loadTurnstile, widgetHandlers, type TurnstileApi } from '../../lib/turnstile'
 import type { AuthConfig } from '../../lib/authConfig'
 
 type Props = {
@@ -29,18 +29,13 @@ export function TurnstileWidget({ captcha, onToken, resetKey, unavailable = 'Sig
     loadTurnstile().then(
       (api) => {
         if (!alive) return
+        const handlers = widgetHandlers(onToken, setProblem)
         const id = api.render(container, {
           sitekey: siteKey,
           theme: 'dark',
-          callback: (token) => onToken(token),
-          'expired-callback': () => {
-            onToken(null)
-            setProblem('The bot check expired. Complete it again.')
-          },
-          'error-callback': () => {
-            onToken(null)
-            setProblem('The bot check could not run. Retry it.')
-          },
+          callback: handlers.callback,
+          'expired-callback': handlers.expired,
+          'error-callback': handlers.error,
         })
         widget.current = { api, id }
       },
@@ -66,11 +61,13 @@ export function TurnstileWidget({ captcha, onToken, resetKey, unavailable = 'Sig
   }, [resetKey, onToken])
 
   if (!enabled) return null
-  if (!siteKey) return (
+  if (!siteKey) {
+    return (
       <p className="form-error" role="alert">
         {unavailable}
       </p>
     )
+  }
   return (
     <div className="captcha">
       <div ref={box} />

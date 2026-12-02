@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fetchAuthConfig, parseAuthConfig } from './authConfig'
+import { FETCH_DEFAULTS, fetchAuthConfig, parseAuthConfig } from './authConfig'
 
 const ok = { google: true, captcha: { enabled: true, siteKey: '0x4AAAAAAAsitekey_public' } }
 
@@ -57,5 +57,61 @@ describe('fetchAuthConfig', () => {
       return new Response('{}', { headers: { 'content-type': 'application/json' } })
     })
     expect(seen?.cache).toBe('no-store')
+  })
+})
+
+describe('fetchAuthConfig retry', () => {
+  it('retries once after a network failure and returns the second answer', async () => {
+    let calls = 0
+    const flaky = async () => {
+      calls += 1
+      if (calls === 1) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify(ok), { headers: { 'content-type': 'application/json' } })
+    }
+    expect(await fetchAuthConfig(flaky, 5000, 5)).toEqual(ok)
+    expect(calls).toBe(2)
+  })
+  it('retries once after a 5xx and gives up after the second failure', async () => {
+    let calls = 0
+    const down = async () => {
+      calls += 1
+      return new Response('x', { status: 503 })
+    }
+    expect(await fetchAuthConfig(down, 5000, 5)).toBeNull()
+    expect(calls).toBe(2)
+  })
+  it('does not retry a definite no: a 404 or an HTML page', async () => {
+    let calls = 0
+    const html = async () => {
+      calls += 1
+      return new Response('<html></html>', { headers: { 'content-type': 'text/html' } })
+    }
+    expect(await fetchAuthConfig(html, 5000, 5)).toBeNull()
+    const notFound = async () => {
+      calls += 1
+      return new Response('', { status: 404 })
+    }
+    expect(await fetchAuthConfig(notFound, 5000, 5)).toBeNull()
+    expect(calls).toBe(2)
+  })
+  it('waits the retry delay between the two tries', async () => {
+    const times: number[] = []
+    const failing = async () => {
+      times.push(Date.now())
+      throw new TypeError('Failed to fetch')
+    }
+    await fetchAuthConfig(failing, 5000, 150)
+    expect(times).toHaveLength(2)
+    expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(140)
+  })
+  it('defaults to a 5 second timeout and a 1 second retry delay', async () => {
+    let signalSeen: AbortSignal | undefined
+    const ok1 = async (_i: string, init: RequestInit) => {
+      signalSeen = init.signal ?? undefined
+      return new Response(JSON.stringify(ok), { headers: { 'content-type': 'application/json' } })
+    }
+    expect(await fetchAuthConfig(ok1)).toEqual(ok)
+    expect(signalSeen).toBeDefined()
+    expect(FETCH_DEFAULTS).toEqual({ timeoutMs: 5000, retryDelayMs: 1000 })
   })
 })

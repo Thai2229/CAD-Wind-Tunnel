@@ -25,11 +25,14 @@ export function VerifyForm({ email, onVerified, onBack }: Props) {
   const [lastSent, setLastSent] = useState<number | null>(() => Date.now())
   const [now, setNow] = useState(() => Date.now())
 
+  const wait = resendWaitSeconds(lastSent, now, RESEND_COOLDOWN_SECONDS)
+  const cooling = wait > 0
+  // tick only while a cooldown runs; a new resend starts it again
   useEffect(() => {
+    if (!cooling) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [])
-  const wait = resendWaitSeconds(lastSent, now, RESEND_COOLDOWN_SECONDS)
+  }, [cooling])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -48,6 +51,7 @@ export function VerifyForm({ email, onVerified, onBack }: Props) {
       if (result.error) {
         setFormError(describeAuthError(result.error))
         setCode('')
+        focusField('account-code')
       } else {
         onVerified()
       }
@@ -69,6 +73,7 @@ export function VerifyForm({ email, onVerified, onBack }: Props) {
       } else {
         setNotice('A new code is on its way.')
         setCode('')
+        focusField('account-code')
       }
       const sentAt = Date.now()
       setLastSent(sentAt)
@@ -103,7 +108,7 @@ export function VerifyForm({ email, onVerified, onBack }: Props) {
         onChange={setCode}
       />
       <Notice message={notice} />
-      <FormError message={formError} />
+      <FormError message={formError} focus={false} />
       <button type="submit" className="btn btn-primary btn-wide" disabled={pending}>
         {submitLabel}
       </button>
