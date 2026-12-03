@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import type { LengthUnit } from '../lib/aero'
 import type { Vec3 } from '../lib/flowField'
+import type { FlowState } from '../lib/useFlowField'
 import { PressureLegend } from './PressureLegend'
+import { StressLegend } from './StressLegend'
 import { WindInset } from './WindInset'
 
 export type Readouts = {
@@ -29,8 +31,8 @@ type Props = {
   setCd: (v: number) => void
   showStreamlines: boolean
   setShowStreamlines: (v: boolean) => void
-  showParticles: boolean
-  setShowParticles: (v: boolean) => void
+  /** 'idle' | 'computing' | 'ready' | 'failed': the state of the airflow solve */
+  flowState: FlowState
   showPressure: boolean
   setShowPressure: (v: boolean) => void
   readouts: Readouts
@@ -100,6 +102,24 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       <span>{label}</span>
     </label>
   )
+}
+
+function FlowStatus({ state }: { state: FlowState }) {
+  if (state === 'computing') {
+    return (
+      <p className="flow-status" role="status">
+        Computing airflow...
+      </p>
+    )
+  }
+  if (state === 'failed') {
+    return (
+      <p className="flow-status flow-status-failed" role="status">
+        Could not compute airflow around this shape.
+      </p>
+    )
+  }
+  return null
 }
 
 const PRESETS: [string, number, number][] = [
@@ -200,8 +220,9 @@ export function ControlPanel(p: Props) {
 
       <section className="group">
         <h2>Flow visualization</h2>
-        <Toggle label="Smoke streamlines" checked={p.showStreamlines} onChange={p.setShowStreamlines} />
-        <Toggle label="Particles" checked={p.showParticles} onChange={p.setShowParticles} />
+        <Toggle label="Streamlines" checked={p.showStreamlines} onChange={p.setShowStreamlines} />
+        <FlowStatus state={p.flowState} />
+        <StressLegend />
         <Toggle label="Pressure map" checked={p.showPressure} onChange={p.setShowPressure} />
         <PressureLegend />
       </section>
@@ -222,7 +243,7 @@ export function ControlPanel(p: Props) {
       </section>
 
       <p className="disclaimer">
-        Approximate potential-flow visualization around a fitted ellipsoid. Not CFD; do not use for engineering decisions.
+        Approximate potential-flow visualization around the model's shape. Not CFD; do not use for engineering decisions.
       </p>
     </aside>
   )

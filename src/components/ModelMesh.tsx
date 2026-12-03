@@ -2,22 +2,23 @@ import { useEffect, useMemo } from 'react'
 import { DoubleSide, Euler } from 'three'
 import { applyPressureColors } from '../lib/cpColor'
 import type { LoadedModel } from '../lib/loadModel'
-import { TURNTABLE_TOP } from '../lib/tunnel'
-import { rotatedHalfExtents, windDirectionInModelFrame } from '../lib/windDirection'
+import { modelPlacement } from '../lib/modelPlacement'
+import { windDirectionInModelFrame } from '../lib/windDirection'
 
 const COLOR: Record<string, string> = { true: '#ffffff', false: '#aab4be' }
-const rad = (d: number) => (d * Math.PI) / 180
 
 type Props = { model: LoadedModel; azimuth: number; elevation: number; showPressure: boolean }
 
-// The tunnel is fixed; the model turns by R = Rz(elevation) * Ry(azimuth) about its own centre,
-// like a model on a turntable and mount. Its geometry has the centre at (0, sy / 2, 0).
+// The tunnel is fixed; the model turns about its own centre, like a model on a turntable and mount.
+// Where it sits comes from modelPlacement, the same function the flow solver uses, so the solved air
+// goes around exactly what is drawn.
 export function ModelMesh({ model, azimuth, elevation, showPressure }: Props) {
   const wind = useMemo(() => windDirectionInModelFrame(azimuth, elevation), [azimuth, elevation])
-  const euler = useMemo(() => new Euler(0, rad(azimuth), rad(elevation), 'ZYX'), [azimuth, elevation])
-  const [sx, sy, sz] = model.displaySize
-  // lift so the rotated bounding box rests on the turntable
-  const lift = rotatedHalfExtents([sx / 2, sy / 2, sz / 2], azimuth, elevation)[1]
+  const placement = useMemo(() => modelPlacement(model.displaySize, azimuth, elevation), [model, azimuth, elevation])
+  const euler = useMemo(
+    () => new Euler(placement.rotation[0], placement.rotation[1], placement.rotation[2], 'ZYX'),
+    [placement],
+  )
 
   useEffect(() => {
     if (!showPressure) return
@@ -32,8 +33,8 @@ export function ModelMesh({ model, azimuth, elevation, showPressure }: Props) {
   }, [model])
 
   return (
-    <group position={[0, TURNTABLE_TOP + lift, 0]} rotation={euler}>
-      <group position={[0, -sy / 2, 0]}>
+    <group position={placement.position} rotation={euler}>
+      <group position={placement.pivot}>
         {model.geometries.map((g, i) => (
           <mesh key={i} geometry={g}>
             <meshStandardMaterial

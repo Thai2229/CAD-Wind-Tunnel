@@ -1,17 +1,17 @@
 # CAD Wind Tunnel plan
 
-A website where someone uploads a 3D/CAD model and watches it sit in a virtual wind tunnel, with smoke streams flowing around it, a pressure map painted on its surface and live readouts for drag.
+A website where someone uploads a 3D/CAD model and watches it sit in a virtual wind tunnel, with streamlines flowing around it, a pressure map painted on its surface and live readouts for drag.
 
 ## What real wind tunnels look like (and what we borrow)
 
 - Test section: a long rectangular chamber with glass walls, a floor turntable the model sits on, and a contraction cone upstream. We render this as a translucent box with a grid floor and a turntable.
-- Smoke visualization: smoke rakes release thin streams in front of the model so you can see the air split and curl around it. We draw streamlines and moving particles.
+- Smoke visualization: smoke rakes release thin streams in front of the model so you can see the air split and curl around it. We draw streamlines, coloured by how much the model disturbs the air.
 - Pressure-sensitive paint / CFD heat maps: red where air hits hard (high pressure), blue where it speeds up (low pressure). We color the model's surface the same way.
 - Control room panel: airspeed, wind direction (azimuth and elevation, by turning the model), and a balance readout (drag force). We put these in a side panel.
 
 ## Physics scope
 
-Real wind tunnel results need computational fluid dynamics (CFD), which is far too heavy for a browser draft. Phase 1 uses potential flow around a shape that approximates the model (an ellipsoid fitted to its bounding box) plus a surface pressure estimate from each face's angle to the wind. It reacts to the model's size and orientation. Faces past about 90 degrees from the wind blend to a constant base suction (separated flow) and the particles get a simple slowed, jittery wake behind the model; this is a visual approximation, not turbulence. The numbers are not engineering results, and the UI says so.
+Real wind tunnel results need computational fluid dynamics (CFD), which is far too heavy for a browser draft. Phase 1 solves potential flow numerically around the real shape (the model is voxelized on a grid covering the whole test section and solved in a background worker, so the tunnel walls squeeze the flow too), plus a surface pressure estimate from each face's angle to the wind. If the solve fails, the first-draft flow around an ellipsoid fitted to the bounding box is used. It reacts to the model's size and orientation. Faces past about 90 degrees from the wind blend to a constant base suction (separated flow) and the streamline colour behind the model is raised by a simple wake estimate; this is a visual approximation, not a true wake or turbulence. The numbers are not engineering results, and the UI says so.
 
 ## Phases
 
@@ -19,7 +19,7 @@ Real wind tunnel results need computational fluid dynamics (CFD), which is far t
 1. Scaffold: Vite + React + TypeScript + three.js (react-three-fiber). Runs entirely in the browser, no backend, nothing saved.
 2. Upload: one model at a time, drag-and-drop or file picker. Accepts `.stl`, `.obj`, `.glb`, `.ply`, up to 50 MB. A new upload replaces the old one.
 3. Tunnel scene: glass test section, floor, turntable, model auto-centered and scaled to fit.
-4. Flow visualization: smoke streamlines and animated particles from potential flow around the fitted ellipsoid.
+4. Flow visualization: streamlines from potential flow solved around the real shape on a voxel grid in a worker, coloured green to red by how much the model changes the air speed (the animated particles were removed).
 5. Pressure map on the model surface.
 6. Control panel: wind speed, wind direction (azimuth and elevation), model units (mm / cm / m / in), drag coefficient guess; readouts for frontal area, dynamic pressure and estimated drag force.
 7. Tests for the pure logic (upload validation, flow field, pressure, drag math).
