@@ -70,3 +70,36 @@ export function validateSignIn(
   }
   return { ok: true, value: { email: email.value, password: password.value } }
 }
+
+export type ForgotPasswordInput = { email: string }
+export type NewPasswordInput = { password: string; confirm: string }
+export type NewPasswordErrors = { password?: string; confirm?: string }
+
+// Accepts the code as typed or pasted, with spaces or hyphens between digits; ASCII digits only.
+export function validateVerificationCode(input: string): { ok: true; value: string } | { ok: false; error: string } {
+  let compact = ''
+  if (typeof input === 'string') {
+    compact = input.replace(/[\s-]/g, '')
+  }
+  if (!/^[0-9]{6}$/.test(compact)) return { ok: false, error: 'Enter the 6 digits from the email.' }
+  return { ok: true, value: compact }
+}
+
+export function validateForgotPassword(
+  input: ForgotPasswordInput,
+): { ok: true; value: ForgotPasswordInput } | { ok: false; errors: FieldErrors } {
+  const email = checkEmail(input?.email)
+  if (email.error) return { ok: false, errors: { email: email.error } }
+  return { ok: true, value: { email: email.value } }
+}
+
+export function validateNewPassword(
+  input: NewPasswordInput,
+): { ok: true; value: { password: string } } | { ok: false; errors: NewPasswordErrors } {
+  const password = checkPassword(input?.password, MIN_PASSWORD)
+  const errors: NewPasswordErrors = {}
+  if (password.error) errors.password = password.error
+  if (typeof input?.confirm !== 'string' || input.confirm !== input.password) errors.confirm = 'The two passwords do not match.'
+  if (errors.password || errors.confirm) return { ok: false, errors }
+  return { ok: true, value: { password: password.value } }
+}

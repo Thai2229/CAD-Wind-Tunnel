@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useRef, useState, type DragEvent } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { TURNTABLE_TOP } from './lib/tunnel'
 import { TunnelScene } from './components/TunnelScene'
 import { ControlPanel, type Readouts } from './components/ControlPanel'
@@ -6,14 +6,14 @@ import { UploadOverlay } from './components/UploadOverlay'
 import { dragForce, dynamicPressure, reynoldsNumber, unitToMeters, type LengthUnit } from './lib/aero'
 import type { Obstacle, Vec3 } from './lib/flowField'
 import { loadModel, suggestedUnit, type LoadedModel } from './lib/loadModel'
-import { authOrigin } from './lib/authOrigin'
+import { fetchAuthConfig, type AuthConfig } from './lib/authConfig'
 import { AccountBoundary } from './components/AccountBoundary'
 import { validateUpload } from './lib/validateUpload'
 import { cx } from './lib/cx'
 import { frontalAreaFromBoxRotation, lengthAlongWind, rotatedHalfExtents, windDirectionInModelFrame } from './lib/windDirection'
 import './App.css'
 
-// The account UI (and the auth SDK) is only loaded when this build has an Auth URL.
+// The account UI (and the auth client) is only loaded when the server reports that sign-in is set up.
 const AccountPanel = lazy(() => import('./components/AccountPanel'))
 
 // No model: a negligible obstacle far from the flow gives uniform straight streams.
@@ -39,6 +39,17 @@ export default function App() {
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
   const abort = useRef<AbortController | null>(null)
+  // undefined while /api/auth-config is being asked; null (and nothing rendered) if sign-in is not set up or the server is down
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null | undefined>(undefined)
+  useEffect(() => {
+    let alive = true
+    void fetchAuthConfig().then((config) => {
+      if (alive) setAuthConfig(config)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const handleFiles = async (files: ArrayLike<File>) => {
     const result = validateUpload(files)
@@ -106,12 +117,14 @@ export default function App() {
   }
 
   let account = null
-  // same test as the CSP uses, so a URL the policy would reject shows no form
-  if (authOrigin(import.meta.env.VITE_NEON_AUTH_URL) !== null) {
+  // reserve the account section's height while the probe is pending, so the panel does not jump when it answers;
+  // dropped again as soon as the probe fails, so the anonymous layout is unchanged
+  if (authConfig === undefined) account = <div className="account-placeholder" aria-hidden="true" />
+  if (authConfig) {
     account = (
       <AccountBoundary>
         <Suspense fallback={null}>
-          <AccountPanel />
+          <AccountPanel config={authConfig} />
         </Suspense>
       </AccountBoundary>
     )

@@ -1,9 +1,8 @@
 -- Saved models: each user keeps at most 5 (enforced below), and can rename, change the unit of, or delete them.
 --
--- user_id holds the Neon Auth user id (the `sub` claim of the sign-in token, which
--- is neon_auth."user".id). It is plain text on purpose: there is no foreign key into
--- the neon_auth schema, so this file also runs on a database or branch where Neon
--- Auth is not enabled yet, and deleting an auth user never fails on our tables.
+-- user_id holds the self-hosted Better Auth user id ("user"."id", see 0002_auth.sql). It is plain
+-- text on purpose: there is no foreign key to "user", so this file runs before 0002_auth.sql and
+-- deleting an auth user never fails on our tables (the storage feature must remove S3 objects first).
 -- The API deletes a user's rows itself when an account is removed, and a periodic
 -- job looks for rows whose user no longer exists (see docs/ACCOUNTS.md).
 
