@@ -248,6 +248,10 @@ One Vercel function, `api/models.ts`, serves every `/api/models/*` path (`vercel
 
 Someone else's id, a missing id and a malformed path all answer 404 with the same body. Answers 400 (bad body), 401, 403 (Origin), 405, 413 (body over 4 KB), 429 and 503 (storage or limiter not available) are generic and never repeat what was sent or any error text.
 
+The upload link (a presigned POST) is valid for 60 seconds. The client must call `complete` only after the upload POST has returned, otherwise the check can run before the file is there and the row is marked `failed`. If the check fails, the object is deleted first and the row marked `failed` afterwards; if the delete errors, the answer is 500 and the row stays `pending` so the call can be repeated.
+
+Known limits: for those 60 seconds the owner can still upload again to the same key and replace their own file, and an object can land after a delete if the upload was already under way. Failed and pending rows count toward the 5-model limit until they are deleted. The cleanup job (pending and failed rows older than a day, plus objects with no row) is not built yet.
+
 The browser uploads with `fetch` and a `FormData` built from `upload.fields` (the `file` field last). It must not use an HTML form, because the page policy has `form-action 'none'`.
 
 Rate limits, per user, kept in the `authThrottle` table: list 120 a minute, download 60 a minute, create 20 an hour, complete 40 an hour, update 60 an hour, delete 40 an hour. If the limiter itself fails, the route answers 503.
@@ -256,7 +260,7 @@ Settings (server only, never `VITE_`). Vercel keeps `AWS_*` for itself, so these
 
 - `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. If any is missing or malformed, the routes answer 503 "not available" after the sign-in check, and one line naming the missing variables (not values) is logged.
 - Buckets: `cad-wind-tunnel-prod` and `cad-wind-tunnel-staging`, both in `us-east-2`. Production uses the prod bucket, Preview and Development use staging. The page policy (`src/lib/pageCsp.ts`) lists both exact bucket hosts in `connect-src` and nowhere else. Because the page is built once, both are allowed in every environment; if a bucket is renamed, change that file and these notes together.
-- The IAM user behind the key can only do `PutObject`, `GetObject`, `DeleteObject` and `ListBucket` on `users/*` of its own bucket.
+- The IAM user behind the key can only do `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `users/*` of its own bucket. It has no `ListBucket`, so a HEAD on a missing object comes back as 403, and the API treats 403 and 404 the same way.
 - Bucket CORS: allow `POST` and `GET` from the exact site origins only: the production address for the prod bucket, and the staging address plus `http://localhost:5173` for the staging bucket. No `*` origin. A multipart POST needs no extra headers. Block all public access.
 - Rotating the key: create a second access key for the IAM user, set the new `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in Vercel, redeploy, check an upload and a download, then deactivate and delete the old key. Do it for staging first. Nothing is stored with the key, so no data changes.
 
@@ -349,7 +353,7 @@ A security review of this design listed what the build must do. The schema alrea
 
 - Block all public access, disable ACLs, turn on encryption, and deny requests that are not over TLS.
 - A lifecycle rule that aborts incomplete multipart uploads. A second rule can expire anything left unfinished.
-- The IAM role gets `PutObject`, `GetObject`, `DeleteObject` and `ListBucket` on `users/*` in its own environment's bucket and nothing else. Trust Vercel's OIDC token only for the exact project and environment.
+- The API signs in with static keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) of an IAM user. That user gets `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/users/*` in its own environment's bucket and nothing else. There is no `ListBucket` on purpose, so S3 answers 403 instead of 404 for a missing object, and the code treats both as missing. OIDC is not used.
 - CORS allows only the exact site origins, with separate lists for staging and production. No `*`. Previews use their own bucket or none.
 - Download links last 60 seconds and are issued with `response-content-disposition=attachment`. The file is only ever parsed by the browser's model loader, never rendered by a server.
 - Turn on access logging or CloudTrail data events for the bucket.

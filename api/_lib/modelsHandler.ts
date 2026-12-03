@@ -150,10 +150,11 @@ export function createModelsHandler(deps: ModelsDeps): (request: Request) => Pro
       return reply({ model: publicModel(ready) }, 200)
     }
     // storage faults throw above; here the object is really missing or wrong, so it must not stay
+    // object first: if the delete throws, the row stays pending and the client can retry
+    await s3.delete(row.storageKey)
     if ((await store.markFailed(userId, id)) === null) {
       return reply({ error: 'This upload is already finished' }, 409)
     }
-    await s3.delete(row.storageKey)
     return reply({ error: 'The uploaded file does not match what was announced' }, 422)
   }
 

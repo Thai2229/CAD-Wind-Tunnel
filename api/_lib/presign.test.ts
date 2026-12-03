@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fakeS3 } from './modelsFakes'
-import { contentTypeFor, createDownloadUrl, createUpload, DOWNLOAD_EXPIRES_SEC, objectMatchesRow, UPLOAD_EXPIRES_SEC } from './presign'
+import { contentTypeFor, isMissingObject, createDownloadUrl, createUpload, DOWNLOAD_EXPIRES_SEC, objectMatchesRow, UPLOAD_EXPIRES_SEC } from './presign'
 
 const ID = '3f2b8c1e-9d4a-4e6f-8a1b-2c3d4e5f6a7b'
 const row = { storageKey: `users/u1/${ID}.stl`, extension: '.stl', sizeBytes: 12345 }
@@ -104,5 +104,15 @@ describe('objectMatchesRow', () => {
     const { s3, ops } = fakeS3()
     await objectMatchesRow(s3, row)
     expect(ops('head').map((c) => c.args.key)).toEqual([row.storageKey])
+  })
+})
+
+describe('isMissingObject', () => {
+  it.each([[404, true], [403, true], [500, false], [200, false]])('status %i -> %s', (status, expected) => {
+    expect(isMissingObject({ $metadata: { httpStatusCode: status } })).toBe(expected)
+  })
+  it('is false for errors without a status', () => {
+    expect(isMissingObject(new Error('network'))).toBe(false)
+    expect(isMissingObject(undefined)).toBe(false)
   })
 })

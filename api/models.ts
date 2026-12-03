@@ -6,7 +6,7 @@ import { getAuth } from './_lib/auth.js'
 import { isProductionRuntime, readAuthEnv } from './_lib/authEnv.js'
 import { createModelsHandler } from './_lib/modelsHandler.js'
 import { bindStore } from './_lib/modelsStore.js'
-import type { S3Port } from './_lib/presign.js'
+import { isMissingObject, type S3Port } from './_lib/presign.js'
 import { getS3Credentials, readS3Env } from './_lib/s3Env.js'
 import { consume } from './_lib/throttle.js'
 
@@ -35,7 +35,7 @@ function makeS3(bucket: string, region: string, credentials: { accessKeyId: stri
         const found = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
         return { sizeBytes: found.ContentLength ?? -1, contentType: found.ContentType }
       } catch (error) {
-        if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) {
+        if (isMissingObject(error)) {
           return null
         }
         throw error

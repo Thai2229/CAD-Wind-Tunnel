@@ -197,6 +197,34 @@ describe('POST /api/models/:id/complete', () => {
     expect(t.s3.objects.has(key)).toBe(false)
   })
 
+  it('deletes the object before marking the row failed', async () => {
+    const t = setup()
+    await t.create()
+    const order: string[] = []
+    const del = t.s3.s3.delete
+    t.s3.s3.delete = async (k) => {
+      order.push('s3')
+      return del(k)
+    }
+    const mark = t.store.markFailed
+    t.store.markFailed = async (u, i) => {
+      order.push('db')
+      return mark(u, i)
+    }
+    await t.call('POST', `/api/models/${ID1}/complete`)
+    expect(order).toEqual(['s3', 'db'])
+  })
+
+  it('leaves the row pending and answers a generic 500 when the object cannot be deleted after a failed check', async () => {
+    const t = setup()
+    await t.create()
+    t.s3.failing.add('delete')
+    const res = await t.call('POST', `/api/models/${ID1}/complete`)
+    expect(res.status).toBe(500)
+    expect(await res.text()).not.toContain('secret-host')
+    expect(t.rows[0]!.status).toBe('pending')
+  })
+
   it('leaves the row pending and answers a generic 500 when storage is unreachable', async () => {
     const t = setup()
     await t.create()

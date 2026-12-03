@@ -1,6 +1,6 @@
 import { MAX_BYTES } from './modelsInput.js'
 
-export const UPLOAD_EXPIRES_SEC = 120
+export const UPLOAD_EXPIRES_SEC = 60
 export const DOWNLOAD_EXPIRES_SEC = 60
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -71,4 +71,10 @@ export async function createDownloadUrl(s3: S3Port, row: Row): Promise<string> {
 export async function objectMatchesRow(s3: S3Port, row: Row): Promise<boolean> {
   const found = await s3.head(row.storageKey)
   return found !== null && found.sizeBytes === row.sizeBytes && found.contentType === contentTypeFor(row.extension)
+}
+
+// Our IAM user has no s3:ListBucket, so S3 answers 403 instead of 404 for a missing object.
+export function isMissingObject(error: unknown): boolean {
+  const status = (error as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata?.httpStatusCode
+  return status === 404 || status === 403
 }
