@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { LengthUnit } from '../lib/aero'
 import type { Vec3 } from '../lib/flowField'
+import { flowStatusText } from '../lib/flowState'
 import type { FlowState } from '../lib/useFlowField'
 import { PressureLegend } from './PressureLegend'
 import { StressLegend } from './StressLegend'
@@ -104,22 +105,15 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   )
 }
 
+// One live region that is always in the page, so screen readers pick up changes to its text. Empty it takes no space.
 function FlowStatus({ state }: { state: FlowState }) {
-  if (state === 'computing') {
-    return (
-      <p className="flow-status" role="status">
-        Computing airflow...
-      </p>
-    )
-  }
-  if (state === 'failed') {
-    return (
-      <p className="flow-status flow-status-failed" role="status">
-        Could not compute airflow around this shape.
-      </p>
-    )
-  }
-  return null
+  let className = 'flow-status'
+  if (state === 'failed') className += ' flow-status-failed'
+  return (
+    <p className={className} role="status" aria-live="polite">
+      {flowStatusText(state)}
+    </p>
+  )
 }
 
 const PRESETS: [string, number, number][] = [
