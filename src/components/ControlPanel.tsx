@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import type { LengthUnit } from '../lib/aero'
 import type { Vec3 } from '../lib/flowField'
+import { flowStatusText } from '../lib/flowState'
+import type { FlowState } from '../lib/useFlowField'
 import { PressureLegend } from './PressureLegend'
+import { StressLegend } from './StressLegend'
 import { WindInset } from './WindInset'
 
 export type Readouts = {
@@ -29,8 +32,8 @@ type Props = {
   setCd: (v: number) => void
   showStreamlines: boolean
   setShowStreamlines: (v: boolean) => void
-  showParticles: boolean
-  setShowParticles: (v: boolean) => void
+  /** 'idle' | 'computing' | 'ready' | 'failed': the state of the airflow solve */
+  flowState: FlowState
   showPressure: boolean
   setShowPressure: (v: boolean) => void
   readouts: Readouts
@@ -99,6 +102,17 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
+  )
+}
+
+// One live region that is always in the page, so screen readers pick up changes to its text. Empty it takes no space.
+function FlowStatus({ state }: { state: FlowState }) {
+  let className = 'flow-status'
+  if (state === 'failed') className += ' flow-status-failed'
+  return (
+    <p className={className} role="status" aria-live="polite">
+      {flowStatusText(state)}
+    </p>
   )
 }
 
@@ -200,8 +214,9 @@ export function ControlPanel(p: Props) {
 
       <section className="group">
         <h2>Flow visualization</h2>
-        <Toggle label="Smoke streamlines" checked={p.showStreamlines} onChange={p.setShowStreamlines} />
-        <Toggle label="Particles" checked={p.showParticles} onChange={p.setShowParticles} />
+        <Toggle label="Streamlines" checked={p.showStreamlines} onChange={p.setShowStreamlines} />
+        <FlowStatus state={p.flowState} />
+        <StressLegend />
         <Toggle label="Pressure map" checked={p.showPressure} onChange={p.setShowPressure} />
         <PressureLegend />
       </section>
@@ -222,7 +237,7 @@ export function ControlPanel(p: Props) {
       </section>
 
       <p className="disclaimer">
-        Approximate potential-flow visualization around a fitted ellipsoid. Not CFD; do not use for engineering decisions.
+        Approximate potential-flow visualization around the model's shape. Not CFD; do not use for engineering decisions.
       </p>
     </aside>
   )

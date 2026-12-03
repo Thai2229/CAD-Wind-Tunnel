@@ -1,6 +1,6 @@
 # CAD Wind Tunnel
 
-Upload a 3D model and watch it sit in a virtual wind tunnel: smoke streamlines and particles flow around it, the surface is colored by pressure, and a control panel shows frontal area, dynamic pressure and estimated drag.
+Upload a 3D model and watch it sit in a virtual wind tunnel: streamlines flow around its real shape and are colored by how much the model disturbs the air, the surface is colored by pressure, and a control panel shows frontal area, dynamic pressure and estimated drag.
 
 Everything runs in the browser. The file is read locally and never uploaded, and nothing is saved.
 
@@ -14,7 +14,7 @@ Parsing runs in a background worker, so a heavy file cannot freeze the page, and
 
 ## About the physics
 
-This is a visualization, not CFD. The flow is potential flow around an ellipsoid fitted to the model's bounding box, and the surface pressure comes from each face's angle to the wind. The wind can come from any azimuth (a full 360 degrees) and elevation (-90 to 90 degrees). As in a real tunnel, the wind stays fixed and the model turns on its turntable and mount (the displayed model is scaled so it clears the glass at every angle, which makes elongated models look smaller than before, while all readouts still use the real size), so frontal area, the pressure map and the flow all follow the angle. It responds to size and angle and gives a feel for where air speeds up and where it piles up. Faces turned more than about 90 degrees from the wind switch to a constant suction pressure, like separated flow, and the particles slow down and jitter in a simple wake behind the model. That is a visual approximation: there is no real turbulence, nothing captures high-angle effects such as stall or vortex shedding, and the drag number still depends on the Cd you enter. See [docs/PLAN.md](docs/PLAN.md) for how real solvers fit in later.
+This is a visualization, not CFD. The streamlines come from a numerical potential-flow solution around the real shape: the model is turned into a voxel grid of the whole test section and the flow is solved on it in a background worker, so the air goes around the model and is squeezed between it and the tunnel walls. If that solve fails, an ellipsoid fitted to the model's bounding box is used instead. The surface pressure comes from each face's angle to the wind. The wind can come from any azimuth (a full 360 degrees) and elevation (-90 to 90 degrees). As in a real tunnel, the wind stays fixed and the model turns on its turntable and mount (the displayed model is scaled so it clears the glass at every angle, which makes elongated models look smaller than before, while all readouts still use the real size), so frontal area, the pressure map and the flow all follow the angle. It responds to size and angle and gives a feel for where air speeds up and where it piles up. Faces turned more than about 90 degrees from the wind switch to a constant suction pressure, like separated flow, and the streamline colour behind the model is raised by a simple wake estimate. That is a visual approximation: there is no real turbulence and no true wake, nothing captures high-angle effects such as stall or vortex shedding, and the drag number still depends on the Cd you enter. See [docs/PLAN.md](docs/PLAN.md) for how real solvers fit in later.
 
 ## Run it
 
