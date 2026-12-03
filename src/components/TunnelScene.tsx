@@ -3,21 +3,24 @@ import { Vector3 } from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { Obstacle } from '../lib/flowField'
+import type { SolvedFlow } from '../lib/useFlowField'
 import type { LoadedModel } from '../lib/loadModel'
 import { SECTION } from '../lib/tunnel'
 import { TestSection } from './TestSection'
 import { ModelMesh } from './ModelMesh'
 import { Streamlines } from './Streamlines'
-import { Particles } from './Particles'
 
 type Props = {
   model: LoadedModel | null
+  /** the box the model fills (for the ellipsoid fallback lines) */
   obstacle: Obstacle
-  speed: number
+  /** the solved airflow around the real shape, or null */
+  flow: SolvedFlow | null
+  /** hide the lines (the first solve for a model is still running) */
+  hideStreamlines: boolean
   azimuth: number
   elevation: number
   showStreamlines: boolean
-  showParticles: boolean
   showPressure: boolean
 }
 
@@ -51,8 +54,7 @@ export function TunnelScene(props: Props) {
           />
         )}
       </TestSection>
-      {props.showStreamlines && <Streamlines obstacle={props.obstacle} />}
-      {props.showParticles && <Particles obstacle={props.obstacle} speed={props.speed} />}
+      {props.showStreamlines && !props.hideStreamlines && <Streamlines field={props.flow} obstacle={props.obstacle} />}
       <OrbitControls target={[0, SECTION.H / 2 - 0.5, 0]} maxPolarAngle={Math.PI * 0.49} minDistance={4} maxDistance={50} />
       <FitCamera />
     </Canvas>

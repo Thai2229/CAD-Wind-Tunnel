@@ -3,7 +3,6 @@ import {
   pressureCoefficient,
   surfacePressureCoefficient,
   velocityAt,
-  applyWake,
   wakeFactor,
   BASE_CP,
   SEPARATION_END_DEG,
@@ -439,45 +438,8 @@ describe('wakeFactor', () => {
   })
 })
 
-describe('applyWake', () => {
+describe('WAKE_DEFICIT', () => {
   it('exports a 0.6 deficit', () => {
     expect(WAKE_DEFICIT).toBe(0.6)
-  })
-  it('leaves v unchanged for factor 0', () => {
-    expect(applyWake([1, -2, 3], 0)).toEqual([1, -2, 3])
-  })
-  it('scales to 0.4 v for factor 1', () => {
-    const r = applyWake([10, -5, 2], 1)
-    expect(r[0]).toBeCloseTo(4, 12)
-    expect(r[1]).toBeCloseTo(-2, 12)
-    expect(r[2]).toBeCloseTo(0.8, 12)
-  })
-  it('scales by 1 - deficit * factor in between', () => {
-    expect(applyWake([10, 0, 0], 0.5)[0]).toBeCloseTo(10 * (1 - 0.6 * 0.5), 12)
-  })
-  it('does not mutate the input when no out is given', () => {
-    const v: Vec3 = [1, 2, 3]
-    const r = applyWake(v, 1)
-    expect(r).not.toBe(v)
-    expect(v).toEqual([1, 2, 3])
-  })
-  it('writes in place into out and returns the same instance', () => {
-    const out: Vec3 = [0, 0, 0]
-    const r = applyWake([10, 0, 5], 1, out)
-    expect(r).toBe(out)
-    expect(out[0]).toBeCloseTo(4, 12)
-    expect(out[2]).toBeCloseTo(2, 12)
-  })
-  it('works when out === v', () => {
-    const v: Vec3 = [10, 20, 30]
-    const r = applyWake(v, 1, v)
-    expect(r).toBe(v)
-    expect(v[0]).toBeCloseTo(4, 12)
-    expect(v[1]).toBeCloseTo(8, 12)
-    expect(v[2]).toBeCloseTo(12, 12)
-  })
-  it('clamps factor to [0, 1]', () => {
-    expect(applyWake([10, 0, 0], 2)[0]).toBeCloseTo(4, 12)
-    expect(applyWake([10, 0, 0], -1)[0]).toBeCloseTo(10, 12)
   })
 })

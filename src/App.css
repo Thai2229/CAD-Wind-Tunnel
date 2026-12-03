@@ -505,3 +505,23 @@ input[aria-invalid='true'] {
 .account-placeholder {
   min-height: 400px;
 }
+
+/* airflow status and legends */
+.flow-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* the live region is always present; only give it room when it has text */
+.flow-status:not(:empty) {
+  margin-top: 8px;
+}
+
+.flow-status-failed {
+  color: var(--danger);
+}
+
+.group .legend + .legend {
+  margin-top: 14px;
+}
