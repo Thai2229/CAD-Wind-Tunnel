@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { validateSignIn, validateSignUp, type SignInInput, type SignUpInput } from './authForm'
+import {
+  validateForgotPassword,
+  validateNewPassword,
+  validateSignIn,
+  validateSignUp,
+  validateVerificationCode,
+  type SignInInput,
+  type SignUpInput,
+} from './authForm'
 
 const good: SignUpInput = { name: 'Ada', email: 'ada@example.com', password: 'longenough' }
 
@@ -134,3 +142,97 @@ describe('validateSignIn', () => {
     expect(validateSignIn(bad).ok).toBe(false)
   })
 })
+
+describe('validateVerificationCode', () => {
+  it.each([
+    ['123456', '123456'],
+    [' 123 456 ', '123456'],
+    ['123-456', '123456'],
+    ['12-34 56', '123456'],
+    ['  0 4 2-9 1 7 ', '042917'],
+  ])('normalises %j to %s', (input, value) => {
+    expect(validateVerificationCode(input)).toEqual({ ok: true, value })
+  })
+  it.each(['', '12345', '1234567', 'abcdef', '12345a', '12.456', '\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16', '١٢٣٤٥٦', '- -'])(
+    'rejects %j mentioning 6 digits',
+    (input) => {
+      const r = validateVerificationCode(input)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error).toMatch(/6 digits/i)
+    },
+  )
+  it('does not throw on non-strings and rejects them', () => {
+    for (const v of [undefined, null, 123456, {}]) {
+      expect(() => validateVerificationCode(v as unknown as string)).not.toThrow()
+      expect(validateVerificationCode(v as unknown as string).ok).toBe(false)
+    }
+  })
+})
+
+describe('validateForgotPassword', () => {
+  it('trims and lower-cases the email', () => {
+    expect(validateForgotPassword({ email: ' Foo@Example.COM ' })).toEqual({ ok: true, value: { email: 'foo@example.com' } })
+  })
+  it.each(['', 'nope', 'a@b', 'a b@c.com', '@c.com', 'a@@c.com', 'a@c.'])('rejects %j', (email) => {
+    const r = validateForgotPassword({ email })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.email).toMatch(/email/i)
+  })
+  it('email boundary: 254 ok, 255 rejected', () => {
+    const make = (n: number) => 'a'.repeat(n - '@example.com'.length) + '@example.com'
+    expect(validateForgotPassword({ email: make(254) }).ok).toBe(true)
+    expect(validateForgotPassword({ email: make(255) }).ok).toBe(false)
+  })
+  it('does not throw on non-strings', () => {
+    expect(() => validateForgotPassword({ email: undefined as unknown as string })).not.toThrow()
+    expect(validateForgotPassword({ email: undefined as unknown as string }).ok).toBe(false)
+    expect(validateForgotPassword(undefined as unknown as { email: string }).ok).toBe(false)
+  })
+})
+
+describe('validateNewPassword', () => {
+  const pw = 'longenough'
+  it('accepts matching passwords and keeps them exactly as typed', () => {
+    expect(validateNewPassword({ password: '  pass word  ', confirm: '  pass word  ' })).toEqual({
+      ok: true,
+      value: { password: '  pass word  ' },
+    })
+  })
+  it('password boundary: 7 rejected, 8 ok, 128 ok, 129 rejected', () => {
+    const run = (n: number) => validateNewPassword({ password: 'a'.repeat(n), confirm: 'a'.repeat(n) })
+    const seven = run(7)
+    expect(seven.ok).toBe(false)
+    if (!seven.ok) expect(seven.errors.password).toMatch(/8|short|least/i)
+    expect(run(8).ok).toBe(true)
+    expect(run(128).ok).toBe(true)
+    const big = run(129)
+    expect(big.ok).toBe(false)
+    if (!big.ok) expect(big.errors.password).toMatch(/128|long/i)
+  })
+  it('reports a confirm mismatch on confirm only', () => {
+    const r = validateNewPassword({ password: pw, confirm: pw + 'x' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.errors.confirm).toMatch(/match|same/i)
+      expect(r.errors.password).toBeUndefined()
+    }
+  })
+  it('compares confirm exactly, without trimming or case folding', () => {
+    expect(validateNewPassword({ password: pw, confirm: ' ' + pw }).ok).toBe(false)
+    expect(validateNewPassword({ password: pw, confirm: pw.toUpperCase() }).ok).toBe(false)
+  })
+  it('reports both errors at once', () => {
+    const r = validateNewPassword({ password: 'short', confirm: 'other' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.errors.password).toBeDefined()
+      expect(r.errors.confirm).toBeDefined()
+    }
+  })
+  it('does not throw on non-strings', () => {
+    const bad = { password: undefined, confirm: undefined } as unknown as { password: string; confirm: string }
+    expect(() => validateNewPassword(bad)).not.toThrow()
+    expect(validateNewPassword(bad).ok).toBe(false)
+  })
+})
+

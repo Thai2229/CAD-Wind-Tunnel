@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Optional accounts (email sign-up and sign-in) appear only when `VITE_NEON_AUTH_URL` is set; see `.env.example` and `docs/ACCOUNTS.md`. The tunnel works without them.
+Optional accounts (email sign-up with a 6 digit code, sign-in, password reset and Google) show up only when the server reports they are set up (`GET /api/auth-config`). On a static deploy, or with `npm run dev` and no `.env.auth.local`, there is no account section and the tunnel works exactly the same. See `.env.example` and `docs/ACCOUNTS.md`.
 
 Other scripts: `npm test` (vitest), `npm run lint` (oxlint), `npm run build`, `npm run preview`.
 
