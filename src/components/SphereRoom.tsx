@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { ArrowHelper, BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Vector3, type Mesh } from 'three'
+import { BufferGeometry, CanvasTexture, DoubleSide, Float32BufferAttribute, Quaternion, Vector3, type Mesh } from 'three'
 import { Line } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
-import { MODEL_MAX_RADIUS } from '../lib/tunnel'
 import { pointOnSphere, SPHERE_RADIUS, windFromPoint } from '../lib/windOrigin'
 import { windDirectionInModelFrame } from '../lib/windDirection'
 
 const AMBER = '#ffb347'
+// the wind arrow: a thin shaft and a cone head, lit like the model so it reads as a solid
+const ARROW_GAP = 0.15
+const SHAFT = 0.9
+const HEAD = 0.24
 const STEPS = 72
 // a pointer that moved more than this many pixels between press and release was an orbit drag, not a click
 const DRAG_PIXELS = 5
@@ -91,13 +94,13 @@ export function SphereRoom({ azimuth, elevation, onPick }: Props) {
   useEffect(() => () => grid.dispose(), [grid])
 
   const marker = useMemo(() => pointOnSphere(azimuth, elevation, SPHERE_RADIUS), [azimuth, elevation])
+  // the arrow starts a little inside the marker and points the way the wind blows, toward the centre
   const arrow = useMemo(() => {
     const wind = windDirectionInModelFrame(azimuth, elevation)
-    const length = SPHERE_RADIUS - MODEL_MAX_RADIUS - 0.3
-    const tail = new Vector3(marker[0], marker[1], marker[2])
-    return new ArrowHelper(new Vector3(wind[0], wind[1], wind[2]).normalize(), tail, length, 0xffb347, 0.3, 0.16)
+    const direction = new Vector3(wind[0], wind[1], wind[2]).normalize()
+    const tail = new Vector3(marker[0], marker[1], marker[2]).addScaledVector(direction, ARROW_GAP)
+    return { tail: tail.toArray(), quaternion: new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction) }
   }, [azimuth, elevation, marker])
-  useEffect(() => () => arrow.dispose(), [arrow])
   useEffect(() => {
     const canvas = gl.domElement
     return () => {
@@ -157,7 +160,16 @@ export function SphereRoom({ azimuth, elevation, onPick }: Props) {
         <meshBasicMaterial color={AMBER} />
       </mesh>
       <Line points={[marker, [0, 0, 0]]} color={AMBER} lineWidth={1} dashed dashSize={0.12} gapSize={0.12} transparent opacity={0.45} />
-      <primitive object={arrow} />
+      <group position={arrow.tail as [number, number, number]} quaternion={arrow.quaternion}>
+        <mesh position={[0, SHAFT / 2, 0]}>
+          <cylinderGeometry args={[0.02, 0.02, SHAFT, 10]} />
+          <meshStandardMaterial color={AMBER} emissive={AMBER} emissiveIntensity={0.5} roughness={0.5} />
+        </mesh>
+        <mesh position={[0, SHAFT + HEAD / 2, 0]}>
+          <coneGeometry args={[0.07, HEAD, 16]} />
+          <meshStandardMaterial color={AMBER} emissive={AMBER} emissiveIntensity={0.5} roughness={0.5} />
+        </mesh>
+      </group>
     </group>
   )
 }

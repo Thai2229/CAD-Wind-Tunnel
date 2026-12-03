@@ -35,6 +35,14 @@ export default function App() {
   const [showPressure, setShowPressure] = useState(true)
   // the first click on the sphere has happened, so the hint can go
   const [picked, setPicked] = useState(false)
+  // the last wind change was a click or a preset (solve at once), not a slider drag (wait for it to settle)
+  const [discrete, setDiscrete] = useState(true)
+  const changeWind = (a: number, e: number, isDiscrete: boolean) => {
+    if (a === azimuth && e === elevation) return
+    setAzimuth(a)
+    setElevation(e)
+    setDiscrete(isDiscrete)
+  }
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
   const abort = useRef<AbortController | null>(null)
@@ -92,7 +100,7 @@ export default function App() {
   }, [model, azimuth, elevation])
 
   // the airflow around the real shape, solved in a background worker after the angles settle
-  const flow = useFlowField(model, azimuth, elevation)
+  const flow = useFlowField(model, azimuth, elevation, discrete)
 
   let proportions: Vec3 | null = null
   if (model) proportions = model.displaySize
@@ -148,15 +156,14 @@ export default function App() {
           azimuth={azimuth}
           elevation={elevation}
           onPick={(a, e) => {
-            setAzimuth(a)
-            setElevation(e)
+            changeWind(a, e, true)
             setPicked(true)
           }}
           showStreamlines={showStreamlines}
           showPressure={showPressure}
         />
         <div className="wind-chip">
-          <p className="wind-chip-main">
+          <p className="wind-chip-main" role="status" aria-live="polite">
             Wind from: azimuth {Math.round(azimuth)} degrees, elevation {Math.round(elevation)} degrees
           </p>
           {!picked && <p className="wind-chip-hint">Click or tap the sphere to set where the wind comes from. Drag to look around.</p>}
@@ -194,10 +201,7 @@ export default function App() {
         setSpeed={setSpeed}
         azimuth={azimuth}
         elevation={elevation}
-        setWind={(a, e) => {
-          setAzimuth(a)
-          setElevation(e)
-        }}
+        setWind={changeWind}
         proportions={proportions}
         unit={unit}
         setUnit={setUnit}

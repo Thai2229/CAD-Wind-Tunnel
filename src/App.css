@@ -12,6 +12,11 @@
   background: radial-gradient(circle at 50% 45%, #18222d 0%, #0d1319 55%, #070a0e 100%);
 }
 
+.scene {
+  position: absolute;
+  inset: 0;
+}
+
 .viewport canvas {
   display: block;
 }

@@ -12,15 +12,13 @@ import type { SolvedFlow } from '../lib/useFlowField'
 const MAX_SEEDS = 100
 // seeds start on this plane in the wind frame, just inside the solver box and outside the sphere
 const INLET_X = -3.8
-// no model: a negligible obstacle far from the flow gives uniform straight streams
-const NO_OBSTACLE: Obstacle = { center: [0, -100, 0], halfExtents: [0.01, 0.01, 0.01] }
 const LINE_WIDTH = 1.5
 
 type Props = {
   /** the solved flow around the real shape; null means use the first-draft ellipsoid flow */
   field: SolvedFlow | null
-  /** the box the model fills in the wind frame, for the ellipsoid fallback and its seeds; null with no model */
-  obstacle: Obstacle | null
+  /** the box the model fills in the wind frame, for the ellipsoid fallback and its seeds */
+  obstacle: Obstacle
   /** model frame to wind frame (windRotation), for the fallback lines */
   rotation: number[]
 }
@@ -32,7 +30,7 @@ export function Streamlines({ field, obstacle, rotation }: Props) {
 
   const buffers = useMemo<LineBuffers>(() => {
     if (field) return numericLines(field, streamlineSeedsInSphere(SPHERE_RADIUS, field.obstacle, MAX_SEEDS, INLET_X))
-    return analyticLines(obstacle ?? NO_OBSTACLE, streamlineSeedsInSphere(SPHERE_RADIUS, obstacle, MAX_SEEDS, INLET_X), rotation)
+    return analyticLines(obstacle, streamlineSeedsInSphere(SPHERE_RADIUS, obstacle, MAX_SEEDS, INLET_X), rotation)
   }, [field, obstacle, rotation])
 
   const material = useMemo(() => {

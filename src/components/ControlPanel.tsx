@@ -24,7 +24,8 @@ type Props = {
   setSpeed: (v: number) => void
   azimuth: number
   elevation: number
-  setWind: (azimuth: number, elevation: number) => void
+  /** discrete: a click on a preset (solve at once); false for a slider or number field (wait for the drag to settle) */
+  setWind: (azimuth: number, elevation: number, discrete: boolean) => void
   proportions: Vec3 | null
   unit: LengthUnit
   setUnit: (u: LengthUnit) => void
@@ -179,7 +180,7 @@ export function ControlPanel(p: Props) {
           max={180}
           step={1}
           value={p.azimuth}
-          onChange={(v) => p.setWind(v, p.elevation)}
+          onChange={(v) => p.setWind(v, p.elevation, false)}
         />
         <SliderField
           id="elevation"
@@ -189,15 +190,15 @@ export function ControlPanel(p: Props) {
           max={90}
           step={1}
           value={p.elevation}
-          onChange={(v) => p.setWind(p.azimuth, v)}
+          onChange={(v) => p.setWind(p.azimuth, v, false)}
         />
         <div className="presets" role="group" aria-label="Wind direction presets">
           {PRESETS.map(([name, az, el]) => (
-            <button key={name} type="button" className="btn" onClick={() => p.setWind(az, el)}>
+            <button key={name} type="button" className="btn" onClick={() => p.setWind(az, el, true)}>
               {name}
             </button>
           ))}
-          <button type="button" className="btn" onClick={() => p.setWind(0, 0)}>
+          <button type="button" className="btn" onClick={() => p.setWind(0, 0, true)}>
             Reset
           </button>
         </div>

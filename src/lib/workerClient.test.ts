@@ -328,3 +328,63 @@ describe('describeCadError', () => {
     expect(describeCadError(e)).toMatch(/could not read/i)
   })
 })
+
+describe('callWorker with a worker that is kept for the next call', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('leaves the worker alive after a result or a reply error, but not after an abort, crash or timeout', async () => {
+    const ok = fakeWorker()
+    const p1 = callWorker(ok, 1, { keepAlive: true, ready: true })
+    ok.onmessage!({ data: { ok: true, result: 'x' } })
+    await p1
+    expect(ok.terminate).not.toHaveBeenCalled()
+
+    const bad = fakeWorker()
+    const p2 = callWorker(bad, 1, { keepAlive: true, ready: true })
+    bad.onmessage!({ data: { ok: false, error: 'no' } })
+    await expect(p2).rejects.toMatchObject({ kind: 'reply' })
+    expect(bad.terminate).not.toHaveBeenCalled()
+
+    const controller = new AbortController()
+    const a = fakeWorker()
+    const p3 = callWorker(a, 1, { keepAlive: true, ready: true, signal: controller.signal })
+    controller.abort()
+    await expect(p3).rejects.toMatchObject({ kind: 'aborted' })
+    expect(a.terminate).toHaveBeenCalledTimes(1)
+
+    const c = fakeWorker()
+    const p4 = callWorker(c, 1, { keepAlive: true, ready: true })
+    c.onerror!({ message: 'boom' })
+    await expect(p4).rejects.toMatchObject({ kind: 'worker' })
+    expect(c.terminate).toHaveBeenCalledTimes(1)
+
+    const t = fakeWorker()
+    const p5 = callWorker(t, 1, { keepAlive: true, ready: true, timeoutMs: 1000 })
+    p5.catch(() => {})
+    vi.advanceTimersByTime(1000)
+    await expect(p5).rejects.toMatchObject({ kind: 'timeout' })
+    expect(t.terminate).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts the solve timer at once for a worker that already said it is ready, with no startup wait', async () => {
+    const w = fakeWorker()
+    const p = callWorker(w, 1, { keepAlive: true, ready: true, timeoutMs: 1000 })
+    p.catch(() => {})
+    vi.advanceTimersByTime(CAD_STARTUP_TIMEOUT_MS - 1)
+    // the 1 s solve timer, not the 30 s startup timer, is what fired
+    await expect(p).rejects.toMatchObject({ kind: 'timeout' })
+  })
+
+  it('still terminates after a result when keepAlive is not asked for', async () => {
+    const w = fakeWorker()
+    const p = callWorker(w, 1)
+    w.onmessage!({ data: { ok: true, result: 'x' } })
+    await p
+    expect(w.terminate).toHaveBeenCalledTimes(1)
+  })
+})

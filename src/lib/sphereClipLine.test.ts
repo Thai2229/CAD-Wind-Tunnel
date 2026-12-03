@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clipLineToSphere, clipPolylineToSphere } from './sphereClip'
+import { clipLineToSphere } from './sphereClip'
 
 const f = (...v: number[]) => new Float32Array(v)
 
@@ -89,11 +89,23 @@ describe('clipLineToSphere (a line with one value per point)', () => {
     expect(out.count).toBe(2)
   })
 
-  it('gives the same points as clipPolylineToSphere', () => {
-    const points = f(-5, 0.2, 0.1, -1, 0.3, 0.1, 2, 0.4, 0.2, 6, 0.5, 0.3)
-    const a = clipLineToSphere(points, f(0, 0.3, 0.6, 1), 4, 3)
-    const b = clipPolylineToSphere(points, 4, 3)
-    expect(b.count).toBe(a.count)
-    expect(Array.from(b.points)).toEqual(Array.from(a.points))
+  it('interpolates onto the surface along a slanted segment', () => {
+    // from (0, 0, 0) to (6, 8, 0): leaves where the length is 3, a tenth of the way
+    const out = clipLineToSphere(f(0, 0, 0, 6, 8, 0), f(0, 1), 2, 3)
+    expect(out.points[3]).toBeCloseTo(1.8, 5)
+    expect(out.points[4]).toBeCloseTo(2.4, 5)
+    expect(out.values[1]).toBeCloseTo(0.3, 5)
+  })
+
+  it('works for another radius, and lets a leading NaN point be outside', () => {
+    expect(clipLineToSphere(f(0, 0, 0, 5, 0, 0), f(0, 1), 2, 1).points[3]).toBeCloseTo(1, 5)
+    const out = clipLineToSphere(f(NaN, 0, 0, 0, 0, 0, 1, 0, 0), f(0, 1, 2), 3, 3)
+    expect(out.count).toBe(2)
+    expect(out.points[0]).toBe(0)
+  })
+
+  it('keeps only the first run when the line leaves and enters again twice', () => {
+    const out = clipLineToSphere(f(0, 0, 0, 5, 0, 0, 5, 1, 0, 0, 1, 0, 5, 1, 0, 0, 0, 0), f(0, 1, 2, 3, 4, 5), 6, 3)
+    expect(out.count).toBe(2)
   })
 })

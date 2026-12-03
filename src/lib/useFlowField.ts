@@ -1,14 +1,14 @@
 import { useEffect, useReducer } from 'react'
 import type { Obstacle } from './flowField'
-import { solveFlow } from './flowClient'
+import { disposeFlowWorker, solveFlow } from './flowClient'
 import { buildFlowBody, geometryParts, windFrameObstacle } from './flowBody'
 import { FLOW_MAX_CELLS, type FlowField } from './flowProtocol'
 import type { LoadedModel } from './loadModel'
-import { flowReducer, flowView } from './flowState'
+import { FLOW_DEBOUNCE_MS, flowDelay, flowReducer, flowView } from './flowState'
 import { windRotation } from './windFrame'
 import { WorkerCallError } from './workerClient'
 
-export const FLOW_DEBOUNCE_MS = 250
+export { FLOW_DEBOUNCE_MS }
 
 export type FlowState = 'idle' | 'computing' | 'ready' | 'failed'
 
@@ -17,9 +17,9 @@ export type FlowState = 'idle' | 'computing' | 'ready' | 'failed'
 export type SolvedFlow = FlowField & { obstacle: Obstacle; rotation: number[] }
 
 // Solves the airflow around the model in a background worker whenever the model or the wind angles change (after a
-// short pause, so a slider drag makes one solve, and a stale solve is terminated). While a new solve runs the previous
+// short pause for a slider drag (so it makes one solve) and at once for a click or preset (discrete), and a stale solve is terminated). While a new solve runs the previous
 // field for the same model stays, so the lines do not vanish. No model: nothing to solve.
-export function useFlowField(model: LoadedModel | null, azimuth: number, elevation: number): { state: FlowState; field: SolvedFlow | null } {
+export function useFlowField(model: LoadedModel | null, azimuth: number, elevation: number, discrete: boolean): { state: FlowState; field: SolvedFlow | null } {
   const [outcome, dispatch] = useReducer(flowReducer, null)
 
   useEffect(() => {
@@ -45,12 +45,15 @@ export function useFlowField(model: LoadedModel | null, azimuth: number, elevati
           dispatch({ type: 'outcome', outcome: { model, azimuth, elevation, field: null, failed: true } })
         }
       })()
-    }, FLOW_DEBOUNCE_MS)
+    }, flowDelay(discrete))
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [model, azimuth, elevation])
+  }, [model, azimuth, elevation, discrete])
+
+  // let the worker go when the page unmounts
+  useEffect(() => disposeFlowWorker, [])
 
   return flowView(model, azimuth, elevation, outcome)
 }

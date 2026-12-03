@@ -27,7 +27,7 @@ function insideInterval(
   return [t0, t1]
 }
 
-// Like clipPolylineToSphere, and carries one value per point along (interpolated at a moved end).
+// Cuts a line to the sphere and carries one value per point along (interpolated at a moved end).
 export function clipLineToSphere(points: Float32Array, values: Float32Array, count: number, radius: number): ClippedLine {
   const outPoints: number[] = []
   const outValues: number[] = []
@@ -81,13 +81,4 @@ export function clipLineToSphere(points: Float32Array, values: Float32Array, cou
     push(bx, by, bz, vb)
   }
   return done()
-}
-
-export function clipPolylineToSphere(
-  points: Float32Array,
-  count: number,
-  radius: number,
-): { points: Float32Array; count: number } {
-  const clipped = clipLineToSphere(points, new Float32Array(Math.max(count, 1)), count, radius)
-  return { points: clipped.points, count: clipped.count }
 }
