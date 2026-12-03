@@ -8,6 +8,13 @@ import type { SolvedFlow } from './useFlowField'
 // Line segments for the scene: start and end point of each segment, 3 floats each, and a matching linear colour per end.
 export type LineBuffers = { positions: Float32Array; colors: Float32Array; segments: number }
 
+// Calm air is drawn dimmer so the disturbed region reads first: brightness 0.45 at stress 0, up to 0.9 at stress 1.
+export const FADE_CALM = 0.45
+export const FADE_DISTURBED = 0.9
+export function lineBrightness(stress: number): number {
+  return FADE_CALM + (FADE_DISTURBED - FADE_CALM) * Math.min(1, Math.max(0, stress))
+}
+
 const STEP = 0.1
 const MAX_STEPS = 600
 const BOUNDS = {
@@ -40,9 +47,10 @@ function pack(paths: Path[]): LineBuffers {
         positions[at + 1] = p.points[m * 3 + 1]!
         positions[at + 2] = p.points[m * 3 + 2]!
         stressColorLinear(p.stress[m]!, rgb)
-        colors[at] = rgb[0]
-        colors[at + 1] = rgb[1]
-        colors[at + 2] = rgb[2]
+        const brightness = lineBrightness(p.stress[m]!)
+        colors[at] = rgb[0] * brightness
+        colors[at + 1] = rgb[1] * brightness
+        colors[at + 2] = rgb[2] * brightness
         at += 3
       }
     }

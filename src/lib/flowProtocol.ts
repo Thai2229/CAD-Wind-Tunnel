@@ -1,6 +1,7 @@
 import { SECTION } from './tunnel'
 import { createFlowSampler, type FlowSampler } from './flowSampler'
 import { solvePotentialFlow } from './potentialSolver'
+import { smoothVelocity } from './velocitySmooth'
 import { chooseGrid, type VoxelGrid } from './voxelGrid'
 import { voxelizeMesh } from './voxelize'
 
@@ -22,6 +23,8 @@ export type FlowResponse = { ok: true; result: FlowResult } | { ok: false; error
 export const FLOW_MAX_CELLS = 150_000
 export const FLOW_TOLERANCE = 1e-4
 export const FLOW_MAX_ITERATIONS = 3000
+// Jacobi passes over the solved velocity, to round the sharp turns the field makes at voxel edges
+export const FLOW_SMOOTH_PASSES = 6
 
 // Voxelizes the body and solves potential flow around it. Runs in the flow worker; also called directly by tests.
 export function runFlowSolve(request: FlowRequest): FlowResult {
@@ -32,7 +35,7 @@ export function runFlowSolve(request: FlowRequest): FlowResult {
   return {
     grid,
     solid,
-    velocity: solved.velocity,
+    velocity: smoothVelocity(grid, solid, solved.velocity, FLOW_SMOOTH_PASSES),
     freestream: 1,
     iterations: solved.iterations,
     converged: solved.converged,

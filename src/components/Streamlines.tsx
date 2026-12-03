@@ -9,8 +9,8 @@ import { streamlineSeeds } from '../lib/streamlineSeeds'
 import { SECTION } from '../lib/tunnel'
 import type { SolvedFlow } from '../lib/useFlowField'
 
-const MAX_SEEDS = 160
-const LINE_WIDTH = 2
+const MAX_SEEDS = 100
+const LINE_WIDTH = 1.5
 
 type Props = {
   /** the solved flow around the real shape; null means use the first-draft ellipsoid flow */
@@ -33,7 +33,7 @@ export function Streamlines({ field, obstacle }: Props) {
   }, [field, obstacle])
 
   const material = useMemo(() => {
-    const m = new LineMaterial({ linewidth: LINE_WIDTH, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false })
+    const m = new LineMaterial({ linewidth: LINE_WIDTH, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false })
     m.worldUnits = false
     return m
   }, [])

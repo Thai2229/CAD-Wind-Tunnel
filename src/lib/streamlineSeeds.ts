@@ -2,9 +2,9 @@ import type { Vec3 } from './flowField'
 
 const MARGIN = 0.35
 const INLET_OFFSET = 0.2
-const COARSE_Y = 8
-const COARSE_Z = 10
-const DENSE = 7
+const COARSE_Y = 6
+const COARSE_Z = 8
+const DENSE = 5
 const SHADOW = 1.4
 
 function spaced(a: number, b: number, n: number): number[] {

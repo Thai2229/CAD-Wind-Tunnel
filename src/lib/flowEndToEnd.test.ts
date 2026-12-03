@@ -99,8 +99,8 @@ describe.each([
         points++
       }
     }
-    expect(run.lines.filter((l) => l.count > 5).length).toBeGreaterThan(100)
-    expect(points).toBeGreaterThan(5000)
+    expect(run.lines.filter((l) => l.count > 5).length).toBeGreaterThan(60)
+    expect(points).toBeGreaterThan(3000)
   })
   it('wraps lines around the body: lines that pass it bend by more than a tenth of its size', () => {
     const half = run.placement.halfExtents
@@ -201,5 +201,78 @@ describe('geometryParts', () => {
 describe('the default budget', () => {
   it('is the 150 thousand cells the browser uses', () => {
     expect(FLOW_MAX_CELLS).toBe(150_000)
+  })
+})
+
+// Smooth potential flow does not loop: a line over a cube turns about 90 degrees up and 90 degrees down at most,
+// and never runs backwards for more than a cell. The grid is the one the browser uses.
+function turning(line: Streamline): number {
+  let total = 0
+  for (let n = 2; n < line.count; n++) {
+    const a = pointOf(line, n - 2)
+    const b = pointOf(line, n - 1)
+    const c = pointOf(line, n)
+    const u: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const v: Vec3 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]]
+    const lu = Math.hypot(...u)
+    const lv = Math.hypot(...v)
+    if (lu < 1e-9 || lv < 1e-9) continue
+    const cos = Math.min(1, Math.max(-1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (lu * lv)))
+    total += Math.acos(cos)
+  }
+  return total
+}
+
+function sharpestTurn(line: Streamline): number {
+  let worst = 0
+  for (let n = 2; n < line.count; n++) {
+    const a = pointOf(line, n - 2)
+    const b = pointOf(line, n - 1)
+    const c = pointOf(line, n)
+    const u: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const v: Vec3 = [c[0] - b[0], c[1] - b[1], c[2] - b[2]]
+    const lu = Math.hypot(...u)
+    const lv = Math.hypot(...v)
+    // only full-size steps: the tracer shortens steps in slow air, and tiny steps say little about curvature
+    if (lu < 0.09 || lv < 0.09) continue
+    const cos = Math.min(1, Math.max(-1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (lu * lv)))
+    worst = Math.max(worst, Math.acos(cos))
+  }
+  return worst
+}
+
+function backtrack(line: Streamline): number {
+  let total = 0
+  for (let n = 1; n < line.count; n++) total += Math.max(0, pointOf(line, n - 1)[0] - pointOf(line, n)[0])
+  return total
+}
+
+describe.each([
+  ['a cube head on', boxParts(CUBE_SIZE), CUBE_SIZE, 0],
+  ['a cube turned 45 degrees', boxParts(CUBE_SIZE), CUBE_SIZE, 45],
+  ['a flat plate broadside', plateParts(1.8, 1.4), [1.8, 1.4, 0] as Vec3, 90],
+])('smooth lines on the browser grid: %s', (_name, parts, size, azimuth) => {
+  const run = solve(parts, size, azimuth, 0, FLOW_MAX_CELLS)
+
+  it('never runs backwards in x by more than one cell in total', () => {
+    let worst = 0
+    for (const line of run.lines) worst = Math.max(worst, backtrack(line))
+    expect(worst).toBeLessThanOrEqual(run.field.grid.cell)
+  })
+  it('never turns by more than 0.5 radians in one 0.1 step: no tight curls (bend radius of at least 0.2, 1.5 cells)', () => {
+    let worst = 0
+    for (const line of run.lines) worst = Math.max(worst, sharpestTurn(line))
+    expect(worst).toBeLessThan(0.5)
+  })
+  it('turns by at most a full circle in total: up a face, over the top and down again is about 2 pi, never more', () => {
+    // a line that climbs a whole front face and goes over turns about 90 degrees four times; a loop would add more
+    let worst = 0
+    for (const line of run.lines) worst = Math.max(worst, turning(line))
+    expect(worst).toBeLessThan(2 * Math.PI)
+  })
+  it('stays out of the solid', () => {
+    for (const line of run.lines) {
+      for (let n = 0; n < line.count; n++) expect(run.sampler.isSolid(pointOf(line, n))).toBe(false)
+    }
   })
 })
