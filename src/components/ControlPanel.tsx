@@ -135,7 +135,7 @@ export function ControlPanel(p: Props) {
     <aside className="panel">
       <header className="panel-head">
         <h1>CAD Wind Tunnel</h1>
-        <p>Low-speed test section, +X flow</p>
+        <p>Virtual wind sphere</p>
       </header>
 
       {p.account}
@@ -169,6 +169,7 @@ export function ControlPanel(p: Props) {
 
       <section className="group">
         <h2>Wind from</h2>
+        <p className="hint">Click or tap a point on the sphere in the view, or use the sliders. The model stays still and the wind moves around it.</p>
         <WindInset azimuth={p.azimuth} elevation={p.elevation} proportions={p.proportions} />
         <SliderField
           id="azimuth"

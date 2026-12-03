@@ -2,7 +2,7 @@ import type { Vec3 } from './flowField'
 
 const rad = (d: number) => (d * Math.PI) / 180
 
-// The tunnel is fixed (wind along +X) and the model turns by R = Rz(pitch) * Ry(yaw), three.js conventions,
+// The model is fixed and the wind comes from (azimuth, elevation); the wind frame is the model turned by R = Rz(pitch) * Ry(yaw), three.js conventions,
 // with yaw = azimuth and pitch = elevation. These helpers work from the rows of R.
 
 // Wind direction in the model's own frame: R^T * [1, 0, 0], which is the first row of R.

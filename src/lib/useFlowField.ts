@@ -1,19 +1,20 @@
 import { useEffect, useReducer } from 'react'
 import type { Obstacle } from './flowField'
 import { solveFlow } from './flowClient'
-import { buildFlowBody, geometryParts } from './flowBody'
+import { buildFlowBody, geometryParts, windFrameObstacle } from './flowBody'
 import { FLOW_MAX_CELLS, type FlowField } from './flowProtocol'
 import type { LoadedModel } from './loadModel'
 import { flowReducer, flowView } from './flowState'
-import { modelPlacement } from './modelPlacement'
+import { windRotation } from './windFrame'
 import { WorkerCallError } from './workerClient'
 
 export const FLOW_DEBOUNCE_MS = 250
 
 export type FlowState = 'idle' | 'computing' | 'ready' | 'failed'
 
-// A solved field plus the box the model fills in it (used to colour the wake behind the body).
-export type SolvedFlow = FlowField & { obstacle: Obstacle }
+// A solved field (in the wind frame) plus the box the model fills in it (used to colour the wake behind the body) and
+// the rotation that took the model into the wind frame (so the lines can be turned back).
+export type SolvedFlow = FlowField & { obstacle: Obstacle; rotation: number[] }
 
 // Solves the airflow around the model in a background worker whenever the model or the wind angles change (after a
 // short pause, so a slider drag makes one solve, and a stale solve is terminated). While a new solve runs the previous
@@ -31,18 +32,13 @@ export function useFlowField(model: LoadedModel | null, azimuth: number, elevati
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const body = buildFlowBody(geometryParts(model.geometries), model.displaySize, azimuth, elevation)
+          const body = buildFlowBody(geometryParts(model.geometries), azimuth, elevation)
           const result = await solveFlow({ positions: body.positions, indices: body.indices, maxCells: FLOW_MAX_CELLS }, controller.signal)
           if (controller.signal.aborted) return
-          const placement = modelPlacement(model.displaySize, azimuth, elevation)
-          const half = placement.halfExtents
-          const small = Math.max(1e-3 * Math.max(half[0], half[1], half[2]), 1e-6)
-          const obstacle: Obstacle = {
-            center: [0, placement.position[1], 0],
-            halfExtents: [Math.max(half[0], small), Math.max(half[1], small), Math.max(half[2], small)],
-          }
+          const obstacle = windFrameObstacle(model.displaySize, azimuth, elevation)
+          const rotation = windRotation(azimuth, elevation)
           const { grid, solid, velocity, freestream } = result
-          dispatch({ type: 'outcome', outcome: { model, azimuth, elevation, field: { grid, solid, velocity, freestream, obstacle }, failed: false } })
+          dispatch({ type: 'outcome', outcome: { model, azimuth, elevation, field: { grid, solid, velocity, freestream, obstacle, rotation }, failed: false } })
         } catch (e) {
           if (controller.signal.aborted || (e instanceof WorkerCallError && e.kind === 'aborted')) return
           console.error(e)
