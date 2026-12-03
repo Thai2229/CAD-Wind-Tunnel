@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { TURNTABLE_TOP } from './lib/tunnel'
+import { modelPlacement } from './lib/modelPlacement'
+import { useFlowField } from './lib/useFlowField'
 import { TunnelScene } from './components/TunnelScene'
 import { ControlPanel, type Readouts } from './components/ControlPanel'
 import { UploadOverlay } from './components/UploadOverlay'
@@ -10,7 +11,7 @@ import { fetchAuthConfig, type AuthConfig } from './lib/authConfig'
 import { AccountBoundary } from './components/AccountBoundary'
 import { validateUpload } from './lib/validateUpload'
 import { cx } from './lib/cx'
-import { frontalAreaFromBoxRotation, lengthAlongWind, rotatedHalfExtents, windDirectionInModelFrame } from './lib/windDirection'
+import { frontalAreaFromBoxRotation, lengthAlongWind, windDirectionInModelFrame } from './lib/windDirection'
 import './App.css'
 
 // The account UI (and the auth client) is only loaded when the server reports that sign-in is set up.
@@ -34,7 +35,6 @@ export default function App() {
   const [unit, setUnit] = useState<LengthUnit>('mm')
   const [cd, setCd] = useState(1)
   const [showStreamlines, setShowStreamlines] = useState(true)
-  const [showParticles, setShowParticles] = useState(true)
   const [showPressure, setShowPressure] = useState(true)
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
@@ -89,13 +89,16 @@ export default function App() {
   // the flow sees the rotated model's world-aligned bounding box, resting on the turntable
   const obstacle = useMemo<Obstacle>(() => {
     if (!model) return NO_OBSTACLE
-    const [sx, sy, sz] = model.displaySize
-    const half = rotatedHalfExtents([sx / 2, sy / 2, sz / 2], azimuth, elevation)
+    const placement = modelPlacement(model.displaySize, azimuth, elevation)
+    const half = placement.halfExtents
     // flat models keep a tiny thickness so the flow field stays finite
     const min = Math.max(1e-3 * Math.max(...half), 1e-6)
     const clamped: Vec3 = [Math.max(half[0], min), Math.max(half[1], min), Math.max(half[2], min)]
-    return { center: [0, half[1] + TURNTABLE_TOP, 0], halfExtents: clamped }
+    return { center: [0, placement.position[1], 0], halfExtents: clamped }
   }, [model, azimuth, elevation])
+
+  // the airflow around the real shape, solved in a background worker after the angles settle
+  const flow = useFlowField(model, azimuth, elevation)
 
   let proportions: Vec3 | null = null
   if (model) proportions = model.displaySize
@@ -146,11 +149,11 @@ export default function App() {
         <TunnelScene
           model={model}
           obstacle={obstacle}
-          speed={speed}
+          flow={flow.field}
+          hideStreamlines={flow.state === 'computing' && flow.field === null}
           azimuth={azimuth}
           elevation={elevation}
           showStreamlines={showStreamlines}
-          showParticles={showParticles}
           showPressure={showPressure}
         />
         <UploadOverlay
@@ -197,8 +200,7 @@ export default function App() {
         setCd={setCd}
         showStreamlines={showStreamlines}
         setShowStreamlines={setShowStreamlines}
-        showParticles={showParticles}
-        setShowParticles={setShowParticles}
+        flowState={flow.state}
         showPressure={showPressure}
         setShowPressure={setShowPressure}
         readouts={readouts}

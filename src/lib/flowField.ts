@@ -81,12 +81,3 @@ export function wakeFactor(point: Vec3, obstacle: Obstacle): number {
   const hMax = Math.max(hx, hy, hz)
   return Math.exp(-2 * (dy * dy + dz * dz)) / (1 + d / (3 * hMax))
 }
-
-export function applyWake(v: Vec3, factor: number, out?: Vec3): Vec3 {
-  const o = out || [0, 0, 0]
-  const k = 1 - WAKE_DEFICIT * Math.min(1, Math.max(0, factor))
-  o[0] = v[0] * k
-  o[1] = v[1] * k
-  o[2] = v[2] * k
-  return o
-}
