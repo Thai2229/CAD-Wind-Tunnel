@@ -1,11 +1,11 @@
-import { SECTION } from './tunnel'
 import { createFlowSampler, type FlowSampler } from './flowSampler'
 import { solvePotentialFlow } from './potentialSolver'
 import { smoothVelocity } from './velocitySmooth'
-import { chooseGrid, type VoxelGrid } from './voxelGrid'
+import { chooseGridBox, SOLVER_BOX } from './sphereDomain'
+import type { VoxelGrid } from './voxelGrid'
 import { voxelizeMesh } from './voxelize'
 
-// A model in tunnel coordinates (see buildFlowBody) and how fine a grid to use.
+// A model in the wind frame (see buildFlowBody) and how fine a grid to use.
 export type FlowRequest = { positions: Float32Array; indices: Uint32Array | null; maxCells: number }
 
 export type FlowField = {
@@ -29,7 +29,7 @@ export const FLOW_SMOOTH_PASSES = 6
 // Voxelizes the body and solves potential flow around it. Runs in the flow worker; also called directly by tests.
 export function runFlowSolve(request: FlowRequest): FlowResult {
   const started = performance.now()
-  const grid = chooseGrid(SECTION, request.maxCells)
+  const grid = chooseGridBox(SOLVER_BOX.min, SOLVER_BOX.max, request.maxCells)
   const solid = voxelizeMesh(request.positions, request.indices, grid)
   const solved = solvePotentialFlow(grid, solid, { freestream: 1, tolerance: FLOW_TOLERANCE, maxIterations: FLOW_MAX_ITERATIONS })
   return {

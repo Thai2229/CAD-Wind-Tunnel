@@ -9,6 +9,12 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #18222d 0%, #0d1319 55%, #070a0e 100%);
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
 }
 
 .viewport canvas {
@@ -24,6 +30,50 @@
   font-variant-numeric: tabular-nums;
 }
 
+
+/* where the wind comes from, over the view */
+.wind-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  right: 12px;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  pointer-events: none;
+}
+
+.wind-chip-main {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgb(9 12 16 / 0.78);
+  color: var(--text);
+  font: 12px var(--mono);
+}
+
+.wind-chip-hint {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(9 12 16 / 0.78);
+  color: var(--muted);
+  font-size: 12px;
+  animation: wind-hint-fade 1.2s ease 9s forwards;
+}
+
+@keyframes wind-hint-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wind-chip-hint {
+    animation-duration: 0.01s;
+  }
+}
 
 /* viewport overlays */
 .overlay {

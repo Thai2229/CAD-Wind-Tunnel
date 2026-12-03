@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { modelPlacement } from './lib/modelPlacement'
+import { windFrameObstacle } from './lib/flowBody'
 import { useFlowField } from './lib/useFlowField'
 import { TunnelScene } from './components/TunnelScene'
 import { ControlPanel, type Readouts } from './components/ControlPanel'
@@ -17,9 +17,6 @@ import './App.css'
 // The account UI (and the auth client) is only loaded when the server reports that sign-in is set up.
 const AccountPanel = lazy(() => import('./components/AccountPanel'))
 
-// No model: a negligible obstacle far from the flow gives uniform straight streams.
-const NO_OBSTACLE: Obstacle = { center: [0, -100, 0], halfExtents: [0.01, 0.01, 0.01] }
-
 function fmt(n: number, digits: number): string {
   return n.toFixed(digits)
 }
@@ -36,6 +33,16 @@ export default function App() {
   const [cd, setCd] = useState(1)
   const [showStreamlines, setShowStreamlines] = useState(true)
   const [showPressure, setShowPressure] = useState(true)
+  // the first click on the sphere has happened, so the hint can go
+  const [picked, setPicked] = useState(false)
+  // the last wind change was a click or a preset (solve at once), not a slider drag (wait for it to settle)
+  const [discrete, setDiscrete] = useState(true)
+  const changeWind = (a: number, e: number, isDiscrete: boolean) => {
+    if (a === azimuth && e === elevation) return
+    setAzimuth(a)
+    setElevation(e)
+    setDiscrete(isDiscrete)
+  }
   const input = useRef<HTMLInputElement>(null)
   const requestId = useRef(0)
   const abort = useRef<AbortController | null>(null)
@@ -86,19 +93,14 @@ export default function App() {
     void handleFiles(e.dataTransfer.files)
   }
 
-  // the flow sees the rotated model's world-aligned bounding box, resting on the turntable
-  const obstacle = useMemo<Obstacle>(() => {
-    if (!model) return NO_OBSTACLE
-    const placement = modelPlacement(model.displaySize, azimuth, elevation)
-    const half = placement.halfExtents
-    // flat models keep a tiny thickness so the flow field stays finite
-    const min = Math.max(1e-3 * Math.max(...half), 1e-6)
-    const clamped: Vec3 = [Math.max(half[0], min), Math.max(half[1], min), Math.max(half[2], min)]
-    return { center: [0, placement.position[1], 0], halfExtents: clamped }
+  // the flow sees the model's bounding box turned into the wind frame (the wind blows along +x there)
+  const obstacle = useMemo<Obstacle | null>(() => {
+    if (!model) return null
+    return windFrameObstacle(model.displaySize, azimuth, elevation)
   }, [model, azimuth, elevation])
 
   // the airflow around the real shape, solved in a background worker after the angles settle
-  const flow = useFlowField(model, azimuth, elevation)
+  const flow = useFlowField(model, azimuth, elevation, discrete)
 
   let proportions: Vec3 | null = null
   if (model) proportions = model.displaySize
@@ -153,9 +155,19 @@ export default function App() {
           hideStreamlines={flow.state === 'computing' && flow.field === null}
           azimuth={azimuth}
           elevation={elevation}
+          onPick={(a, e) => {
+            changeWind(a, e, true)
+            setPicked(true)
+          }}
           showStreamlines={showStreamlines}
           showPressure={showPressure}
         />
+        <div className="wind-chip">
+          <p className="wind-chip-main" role="status" aria-live="polite">
+            Wind from: azimuth {Math.round(azimuth)} degrees, elevation {Math.round(elevation)} degrees
+          </p>
+          {!picked && <p className="wind-chip-hint">Click or tap the sphere to set where the wind comes from. Drag to look around.</p>}
+        </div>
         <UploadOverlay
           hasModel={model !== null}
           loading={loading}
@@ -189,10 +201,7 @@ export default function App() {
         setSpeed={setSpeed}
         azimuth={azimuth}
         elevation={elevation}
-        setWind={(a, e) => {
-          setAzimuth(a)
-          setElevation(e)
-        }}
+        setWind={changeWind}
         proportions={proportions}
         unit={unit}
         setUnit={setUnit}

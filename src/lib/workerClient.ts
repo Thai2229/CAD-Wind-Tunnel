@@ -24,12 +24,21 @@ export class WorkerCallError extends Error {
   }
 }
 
-// One request, one reply. The worker is always terminated afterwards; the caller makes a fresh one per call.
+// One request, one reply. The worker is terminated afterwards unless keepAlive is set and it replied (a crash, a
+// timeout and an abort always terminate it); the caller then makes a fresh one.
 // Two timers: startup runs until the worker posts { ready: true } (wasm initialised), then the parse timer starts.
 export function callWorker<TReq, TRes>(
   worker: WorkerLike,
   request: TReq,
-  options?: { timeoutMs?: number; transfer?: Transferable[]; signal?: AbortSignal },
+  options?: {
+    timeoutMs?: number
+    transfer?: Transferable[]
+    signal?: AbortSignal
+    /** do not terminate the worker after a result or a reply error, so the caller can reuse it */
+    keepAlive?: boolean
+    /** the worker already posted { ready: true } on an earlier call, so there is no startup to wait for */
+    ready?: boolean
+  },
 ): Promise<TRes> {
   return new Promise<TRes>((resolve, reject) => {
     const signal = options?.signal
@@ -40,13 +49,13 @@ export function callWorker<TReq, TRes>(
     const onAbort = () => {
       settle(() => reject(new WorkerCallError('Cancelled.', 'aborted')))
     }
-    const settle = (finish: () => void) => {
+    const settle = (finish: () => void, replied = false) => {
       if (settled) return
       settled = true
       clearTimeout(startupTimer)
       clearTimeout(parseTimer)
       signal?.removeEventListener('abort', onAbort)
-      worker.terminate()
+      if (!(replied && options?.keepAlive)) worker.terminate()
       finish()
     }
     if (signal?.aborted) {
@@ -54,22 +63,25 @@ export function callWorker<TReq, TRes>(
       return
     }
     signal?.addEventListener('abort', onAbort, { once: true })
+    const startSolveTimer = () => {
+      ready = true
+      clearTimeout(startupTimer)
+      parseTimer = setTimeout(() => {
+        settle(() => reject(new WorkerCallError('Reading this CAD file took too long. Try a simpler model.', 'timeout')))
+      }, options?.timeoutMs ?? CAD_PARSE_TIMEOUT_MS)
+    }
     worker.onmessage = (e) => {
       const data = e.data as { ready?: boolean; ok?: boolean; result?: TRes; error?: string; limit?: boolean } | null
       if (!data) return
       if (data.ready === true) {
         if (ready || settled) return
-        ready = true
-        clearTimeout(startupTimer)
-        parseTimer = setTimeout(() => {
-          settle(() => reject(new WorkerCallError('Reading this CAD file took too long. Try a simpler model.', 'timeout')))
-        }, options?.timeoutMs ?? CAD_PARSE_TIMEOUT_MS)
+        startSolveTimer()
         return
       }
       if (data.ok) {
-        settle(() => resolve(data.result as TRes))
+        settle(() => resolve(data.result as TRes), true)
       } else {
-        settle(() => reject(new WorkerCallError(data.error ?? 'Unknown worker error', 'reply', data.limit === true)))
+        settle(() => reject(new WorkerCallError(data.error ?? 'Unknown worker error', 'reply', data.limit === true)), true)
       }
     }
     worker.onerror = (e) => {
@@ -81,6 +93,7 @@ export function callWorker<TReq, TRes>(
     startupTimer = setTimeout(() => {
       settle(() => reject(new WorkerCallError('The CAD reader did not start in time.', 'startup')))
     }, CAD_STARTUP_TIMEOUT_MS)
+    if (options?.ready) startSolveTimer()
     try {
       worker.postMessage(request, options?.transfer)
     } catch (e) {
