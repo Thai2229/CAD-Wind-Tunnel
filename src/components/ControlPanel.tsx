@@ -24,7 +24,8 @@ type Props = {
   setSpeed: (v: number) => void
   azimuth: number
   elevation: number
-  setWind: (azimuth: number, elevation: number) => void
+  /** discrete: a click on a preset (solve at once); false for a slider or number field (wait for the drag to settle) */
+  setWind: (azimuth: number, elevation: number, discrete: boolean) => void
   proportions: Vec3 | null
   unit: LengthUnit
   setUnit: (u: LengthUnit) => void
@@ -135,7 +136,7 @@ export function ControlPanel(p: Props) {
     <aside className="panel">
       <header className="panel-head">
         <h1>CAD Wind Tunnel</h1>
-        <p>Low-speed test section, +X flow</p>
+        <p>Virtual wind sphere</p>
       </header>
 
       {p.account}
@@ -169,6 +170,7 @@ export function ControlPanel(p: Props) {
 
       <section className="group">
         <h2>Wind from</h2>
+        <p className="hint">Click or tap a point on the sphere in the view, or use the sliders. The model stays still and the wind moves around it.</p>
         <WindInset azimuth={p.azimuth} elevation={p.elevation} proportions={p.proportions} />
         <SliderField
           id="azimuth"
@@ -178,7 +180,7 @@ export function ControlPanel(p: Props) {
           max={180}
           step={1}
           value={p.azimuth}
-          onChange={(v) => p.setWind(v, p.elevation)}
+          onChange={(v) => p.setWind(v, p.elevation, false)}
         />
         <SliderField
           id="elevation"
@@ -188,15 +190,15 @@ export function ControlPanel(p: Props) {
           max={90}
           step={1}
           value={p.elevation}
-          onChange={(v) => p.setWind(p.azimuth, v)}
+          onChange={(v) => p.setWind(p.azimuth, v, false)}
         />
         <div className="presets" role="group" aria-label="Wind direction presets">
           {PRESETS.map(([name, az, el]) => (
-            <button key={name} type="button" className="btn" onClick={() => p.setWind(az, el)}>
+            <button key={name} type="button" className="btn" onClick={() => p.setWind(az, el, true)}>
               {name}
             </button>
           ))}
-          <button type="button" className="btn" onClick={() => p.setWind(0, 0)}>
+          <button type="button" className="btn" onClick={() => p.setWind(0, 0, true)}>
             Reset
           </button>
         </div>

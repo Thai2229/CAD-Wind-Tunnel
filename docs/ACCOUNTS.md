@@ -1,6 +1,6 @@
 # Accounts and saved models
 
-This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are moving to self-hosted Better Auth (server and screens are built, see "Implemented: sign-in screens" below). Saving models is not built, beyond the database schema in `db/migrations/0001_models.sql`. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
+This is the design for letting people sign in and keep a small set of saved models. Email sign-up and sign-in are moving to self-hosted Better Auth (server and screens are built, see "Implemented: sign-in screens" below). The saved-models API is built (see "Implemented: saved models API" below); the Save button and the models list in the page are not. It builds on the S3 plan in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 > Superseded: sign-in is moving from Neon Auth to self-hosted Better Auth, described in "Self-hosted Better Auth" below. The Neon Auth parts of this file (Pieces, Neon branches, Implemented: email sign-up, Sign-in with Google, Tables, Flows, security settings) are kept as history and no longer describe the target. The saved-models parts still apply, except that the user id is the Better Auth `user.id` instead of the Neon Auth `sub` claim.
 
@@ -21,7 +21,7 @@ This is the design for letting people sign in and keep a small set of saved mode
 - Rate limits are stored in the database (table `rateLimit`), so they hold across serverless instances. Sign-in and sign-up keep Better Auth's stricter limit of 3 requests per 10 seconds per client and path. Everything else is 100 per minute. The client address comes from `x-real-ip`, then `x-forwarded-for`, which Vercel sets itself.
 - Rules: password accounts confirm their email with a 6-digit code (10 minutes, 5 attempts) before they can sign in. Google accounts skip the code. A password reset link lasts 1 hour and signs the account out everywhere. Google sign-in links to an existing password account with the same email only when that account's email is confirmed (`requireLocalEmailVerified` is set explicitly; it is also the library default). Names are 1 to 100 characters. No profile image is stored.
 - Sign-up with an email that already has an account gets a plain 422 "An account with this email already exists." This reveals which emails are registered. That was accepted on purpose. The order of checks is: the Turnstile captcha first, then the per-email limit, then this answer, so a bot cannot probe emails without a captcha solve. That holds only while the captcha is on: with `ALLOW_NO_CAPTCHA=1` (or outside production without a Turnstile key) only the per-email limit applies, and anyone who can send requests can find out which emails are registered. Because of the per-email limit (1 sign-up a minute), a second sign-up for the same email within a minute gets a 429 before it can get the 422.
-- Deleting an account is not part of this. It comes with the saved-models work, because the S3 files must go first.
+- Deleting an account is still switched off (`/delete-user` is in `DISABLED_AUTH_PATHS`). The piece it needs is built: `deleteUserModels` in `api/_lib/deleteUserModels.ts` removes a user's S3 files and then their rows. It is not wired to anything yet, because the S3 files must go first and Better Auth's delete hook is not on. When deletion is turned on, call it from `beforeDelete` and let a failure stop the deletion.
 
 ### Limits
 
@@ -233,6 +233,49 @@ The page asks `GET /api/auth-config` with a 5 second limit and tries once more a
 
 Superseded: the Neon Auth setup (the `VITE_NEON_AUTH_URL` variable, `neon neon-auth domain add`, Neon's shared SMTP and the "Verify email at signup" setting) no longer applies. Test accounts made against the Neon Auth branch (named `claude-test-<timestamp>@example.com`) can be deleted from the Neon Console.
 
+## Implemented: saved models API
+
+One Vercel function, `api/models.ts`, serves every `/api/models/*` path (`vercel.json` rewrites them to `/api/models?__p=<path>`). The logic is in `api/_lib/modelsHandler.ts`, which takes its session lookup, database, S3 and rate limiter as arguments, so the tests run it with fakes. All routes need a signed-in session, answer with `Cache-Control: no-store`, send no CORS headers, and check Origin on anything that changes data.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/models` | The caller's models. No user id and no storage key in the answer. |
+| `POST /api/models` | Body: `name`, `extension`, `sizeBytes`, `unit`. Adds a `pending` row and returns `{ model, upload: { url, fields } }`. A 6th model gets 409 with `code: "model_limit"`. |
+| `POST /api/models/<id>/complete` | No body. Checks the object in S3 (size and content type) and marks the row `ready`. A mismatch marks it `failed`, deletes the object and answers 422. A storage error answers 500 and leaves the row `pending`, so it can be retried. |
+| `GET /api/models/<id>/file` | A 60 second download link, only for `ready` models. |
+| `PATCH /api/models/<id>` | `name` and `unit` only. |
+| `DELETE /api/models/<id>` | Deletes the object, then the row. Also clears a stuck `pending` row. |
+
+Someone else's id, a missing id and a malformed path all answer 404 with the same body. Answers 400 (bad body), 401, 403 (Origin), 405, 413 (body over 4 KB), 429 and 503 (storage or limiter not available) are generic and never repeat what was sent or any error text.
+
+The upload link (a presigned POST) is valid for 60 seconds. The client must call `complete` only after the upload POST has returned, otherwise the check can run before the file is there and the row is marked `failed`. If the check fails, the object is deleted first and the row marked `failed` afterwards; if the delete errors, the answer is 500 and the row stays `pending` so the call can be repeated.
+
+Known limits: for those 60 seconds the owner can still upload again to the same key and replace their own file, and an object can land after a delete if the upload was already under way. Failed and pending rows count toward the 5-model limit until they are deleted. The cleanup job (pending and failed rows older than a day, plus objects with no row) is not built yet.
+
+The browser uploads with `fetch` and a `FormData` built from `upload.fields` (the `file` field last). It must not use an HTML form, because the page policy has `form-action 'none'`.
+
+Rate limits, per user, kept in the `authThrottle` table: list 120 a minute, download 60 a minute, create 20 an hour, complete 40 an hour, update 60 an hour, delete 40 an hour. If the limiter itself fails, the route answers 503.
+
+Settings (server only, never `VITE_`). Vercel keeps `AWS_*` for itself, so these are `S3_*`:
+
+- `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. If any is missing or malformed, the routes answer 503 "not available" after the sign-in check, and one line naming the missing variables (not values) is logged.
+- Buckets: `cad-wind-tunnel-prod` and `cad-wind-tunnel-staging`, both in `us-east-2`. Production uses the prod bucket, Preview and Development use staging. The page policy (`src/lib/pageCsp.ts`) lists both exact bucket hosts in `connect-src` and nowhere else. Because the page is built once, both are allowed in every environment; if a bucket is renamed, change that file and these notes together.
+- The IAM user behind the key can only do `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `users/*` of its own bucket. It has no `ListBucket`, so a HEAD on a missing object comes back as 403, and the API treats 403 and 404 the same way.
+- Bucket CORS: allow `POST` and `GET` from the exact site origins only: the production address for the prod bucket, and the staging address plus `http://localhost:5173` for the staging bucket. No `*` origin. A multipart POST needs no extra headers. Block all public access.
+- Rotating the key: create a second access key for the IAM user, set the new `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` in Vercel, redeploy, check an upload and a download, then deactivate and delete the old key. Do it for staging first. Nothing is stored with the key, so no data changes.
+
+Known gaps: `complete` does not read the first bytes of the file to check its format (the size and content type are checked, and the browser loader still validates the file). The cleanup job for old `pending` rows and for rows whose user is gone is not built; `listPendingOlderThan` in `api/_lib/modelsStore.ts` is there for it.
+
+Tests: `npm test` runs everything except the database test, which needs `AUTH_TEST_DATABASE_URL` pointing at a throwaway Postgres (`api/_lib/models.integration.test.ts`; it applies `0001_models.sql` if the table is missing and removes its own rows).
+
+## Implemented: My models panel
+
+When sign-in is set up and someone is signed in, the account area shows a "My models" section under the account details (`src/components/MyModels.tsx`). Signed out, or with accounts not set up, there is no section. It shows "3 of 5 saved", a Save button, and the list newest first with a status of Saved, Uploading or Upload failed.
+
+Save sends the file that is currently loaded, with the unit selected at that moment. This is the only place a model is uploaded: dropping or browsing for a file never sends anything. The button is disabled, with a short reason, when nothing is loaded or 5 models are saved. Each saved row has Open, Rename, a unit selector and Delete (with a confirm step). Open downloads the file and loads it through the same path as a dropped file, then sets the unit to the saved one, and it replaces any load still running. Rename checks 1 to 200 characters. The unit selector saves the new unit to the model; changing the unit in the tunnel's own panel never changes a saved model. Pending and failed rows can only be deleted. Errors appear in a live region with fixed friendly texts.
+
+The logic is in `src/lib/modelsClient.ts` (the API calls, the direct S3 upload and the cleanup of the row if the upload fails) and `src/lib/modelsView.ts` (labels, limits, ordering, file naming). The panel itself has no component tests; the project has no DOM test setup. The page policy already allows the two bucket hosts in `connect-src`. The buckets' CORS rules must allow `POST` (upload) and `GET` (open) from the site origin.
+
 ## Sign-in with Google (superseded, Neon Auth)
 
 Neon provides shared Google credentials so sign-in works with no Google setup. That is for trying things only. Before real users, create our own OAuth client in the Google Cloud console, add one redirect URI per Neon branch that Neon shows, and paste the client id and secret into the Neon Console under the branch's Auth settings. The secret lives only in Neon, never in this repo or in Vercel.
@@ -318,7 +361,7 @@ A security review of this design listed what the build must do. The schema alrea
 
 - Block all public access, disable ACLs, turn on encryption, and deny requests that are not over TLS.
 - A lifecycle rule that aborts incomplete multipart uploads. A second rule can expire anything left unfinished.
-- The IAM role gets `PutObject`, `GetObject`, `DeleteObject` and `ListBucket` on `users/*` in its own environment's bucket and nothing else. Trust Vercel's OIDC token only for the exact project and environment.
+- The API signs in with static keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) of an IAM user. That user gets `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/users/*` in its own environment's bucket and nothing else. There is no `ListBucket` on purpose, so S3 answers 403 instead of 404 for a missing object, and the code treats both as missing. OIDC is not used.
 - CORS allows only the exact site origins, with separate lists for staging and production. No `*`. Previews use their own bucket or none.
 - Download links last 60 seconds and are issued with `response-content-disposition=attachment`. The file is only ever parsed by the browser's model loader, never rendered by a server.
 - Turn on access logging or CloudTrail data events for the bucket.

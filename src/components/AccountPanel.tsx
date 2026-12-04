@@ -3,7 +3,9 @@ import { authClient } from '../lib/authClient'
 import type { AuthConfig } from '../lib/authConfig'
 import { describeAuthError } from '../lib/authError'
 import { takeResetParams, type AuthView, type ResetLink } from '../lib/authView'
+import type { LengthUnit } from '../lib/aero'
 import { cx } from '../lib/cx'
+import { MyModels } from './MyModels'
 import { ForgotForm } from './account/ForgotForm'
 import { FormError } from './account/FormMessages'
 import { ResetForm } from './account/ResetForm'
@@ -38,7 +40,17 @@ const CHANGED_SIGNED_OUT = 'Your password was changed. Sign in with the new pass
 const CHANGED_SIGNED_IN = 'Your password was changed.'
 
 // Optional account area. The tunnel never needs it; it only shows up when the server reports sign-in is set up.
-export default function AccountPanel({ config }: { config: AuthConfig }) {
+export default function AccountPanel({
+  config,
+  file,
+  unit,
+  onOpen,
+}: {
+  config: AuthConfig
+  file: File | null
+  unit: LengthUnit
+  onOpen: (file: File, unit: LengthUnit) => void
+}) {
   const session = authClient.useSession()
   const [link] = useState(takeLinkOnce)
   useEffect(() => {
@@ -150,23 +162,26 @@ export default function AccountPanel({ config }: { config: AuthConfig }) {
 
   if (user) {
     return (
-      <section className="group" ref={section}>
-        <h2 tabIndex={-1}>Account</h2>
-        {passwordChanged && (
-          <p className="notice" role="status">
-            {CHANGED_SIGNED_IN}{' '}
-            <button type="button" className="link-btn" onClick={() => setPasswordChanged(false)}>
-              Dismiss
-            </button>
-          </p>
-        )}
-        <p className="account-name">{user.name}</p>
-        <p className="muted account-email">{user.email}</p>
-        <button type="button" className="btn" onClick={signOut} disabled={signingOut}>
-          Sign out
-        </button>
-        <FormError message={signOutError} />
-      </section>
+      <>
+        <section className="group" ref={section}>
+          <h2 tabIndex={-1}>Account</h2>
+          {passwordChanged && (
+            <p className="notice" role="status">
+              {CHANGED_SIGNED_IN}{' '}
+              <button type="button" className="link-btn" onClick={() => setPasswordChanged(false)}>
+                Dismiss
+              </button>
+            </p>
+          )}
+          <p className="account-name">{user.name}</p>
+          <p className="muted account-email">{user.email}</p>
+          <button type="button" className="btn" onClick={signOut} disabled={signingOut}>
+            Sign out
+          </button>
+          <FormError message={signOutError} />
+        </section>
+        <MyModels file={file} unit={unit} onOpen={onOpen} />
+      </>
     )
   }
 

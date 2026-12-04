@@ -57,6 +57,10 @@
     {
       "source": "/api/auth/:path*",
       "destination": "/api/auth?__p=:path*"
+    },
+    {
+      "source": "/api/models/:path*",
+      "destination": "/api/models?__p=:path*"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// Moves model geometry into tunnel coordinates so the flow solver sees exactly what is drawn.
+// Moves model geometry between frames (here: into the wind frame) so the flow solver sees exactly what is drawn.
 
 // Applies a column-major 4x4 matrix (three.js layout) to xyz triples. Returns a new array.
 export function transformPositions(positions: Float32Array, matrix: ArrayLike<number>): Float32Array {
