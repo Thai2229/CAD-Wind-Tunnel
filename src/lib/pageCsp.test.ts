@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPageCsp } from './pageCsp'
+import { MODEL_BUCKET_ORIGINS, buildPageCsp } from './pageCsp'
 
 const CF = 'https://challenges.cloudflare.com'
 const BUCKETS = ['https://cad-wind-tunnel-prod.s3.us-east-2.amazonaws.com', 'https://cad-wind-tunnel-staging.s3.us-east-2.amazonaws.com']
@@ -13,6 +13,12 @@ function parse(csp: string): Map<string, string[]> {
   }
   return out
 }
+
+describe('MODEL_BUCKET_ORIGINS', () => {
+  it('is exactly the two bucket origins', () => {
+    expect([...MODEL_BUCKET_ORIGINS]).toEqual(BUCKETS)
+  })
+})
 
 describe('buildPageCsp', () => {
   it('has exactly the expected directives and sources', () => {

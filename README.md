@@ -2,7 +2,7 @@
 
 Upload a 3D model and watch it sit at the centre of a virtual wind sphere: streamlines flow around its real shape and are colored by how much the model disturbs the air, the surface is colored by pressure, and a control panel shows frontal area, dynamic pressure and estimated drag.
 
-Everything runs in the browser. The file is read locally and never uploaded, and nothing is saved.
+Everything runs in the browser. The file is read locally. Nothing is uploaded or saved unless you sign in and press Save; dropping a file never sends it anywhere.
 
 ## Supported files
 
