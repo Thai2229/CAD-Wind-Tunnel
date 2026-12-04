@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flowReducer, flowStatusText, flowView, type FlowOutcome } from './flowState'
+import { FLOW_DEBOUNCE_MS, flowDelay, flowReducer, flowStatusText, flowView, type FlowOutcome } from './flowState'
 import type { LoadedModel } from './loadModel'
 import type { SolvedFlow } from './useFlowField'
 
@@ -58,5 +58,13 @@ describe('flowReducer', () => {
     const outcome = done(modelA, 0, 0, solved)
     expect(flowReducer(outcome, { type: 'clear' })).toBeNull()
     expect(flowReducer(null, { type: 'clear' })).toBeNull()
+  })
+})
+
+describe('flowDelay', () => {
+  it('waits while a slider is being dragged and not at all for a click or a preset', () => {
+    expect(flowDelay(false)).toBe(FLOW_DEBOUNCE_MS)
+    expect(flowDelay(true)).toBe(0)
+    expect(FLOW_DEBOUNCE_MS).toBeGreaterThan(0)
   })
 })

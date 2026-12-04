@@ -17,7 +17,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
 import type { Vec3 } from './flowField'
 import type { LengthUnit } from './aero'
-import { MODEL_MAX_RADIUS, SECTION } from './tunnel'
+import { MODEL_MAX_RADIUS } from './tunnel'
 import type { OcctMeshData } from './occtMesh'
 import { callWorker, describeCadError, type WorkerLike } from './workerClient'
 import type { ParseRequest } from './workerProtocol'
@@ -221,13 +221,13 @@ export async function loadModel(
     throw new Error(`"${file.name}" has no measurable size.`)
   }
 
-  // Fit to ~40% of the section length. Only the displayed scale shrinks, and only as much as needed so the
-  // model's half diagonal fits MODEL_MAX_RADIUS (clear of floor, ceiling and walls at any wind angle).
+  // The model sits at the centre of the sphere room: its bounding box centre goes to the origin, and it is scaled so
+  // its half diagonal is MODEL_MAX_RADIUS, so it turns in any direction and stays well inside the sphere.
   // The real-world size used by the readouts (rawSize) is never scaled.
-  const scale = Math.min((0.4 * SECTION.L) / max, MODEL_MAX_RADIUS / (Math.hypot(size.x, size.y, size.z) / 2))
+  const scale = MODEL_MAX_RADIUS / (Math.hypot(size.x, size.y, size.z) / 2)
   const center = box.getCenter(new Vector3())
   for (const g of geometries) {
-    g.translate(-center.x, -box.min.y, -center.z)
+    g.translate(-center.x, -center.y, -center.z)
     g.scale(scale, scale, scale)
     g.computeBoundingBox()
     g.computeBoundingSphere()

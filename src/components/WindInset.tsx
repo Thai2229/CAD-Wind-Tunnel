@@ -34,18 +34,19 @@ function Dial({ title, label, w, h, angle }: DialProps) {
 
 type Props = { azimuth: number; elevation: number; proportions: Vec3 | null }
 
-// Top view (x/z, turned by the azimuth) and side view (x/y, tilted by the elevation) of the model against the fixed wind.
+// Top view (x/z) and side view (x/y) of the wind against the model: the model is drawn turned the way it is relative to
+// the wind, which is the same picture as the wind arriving from the clicked point.
 export function WindInset({ azimuth, elevation, proportions }: Props) {
   let p: Vec3 = [2, 1, 1]
   if (proportions) p = proportions
   return (
     <figure className="wind-inset">
       <div className="wind-dials">
-        <Dial title="Top view" label={`Top view, model turned ${Math.round(azimuth)} degrees`} w={p[0]} h={p[2]} angle={azimuth} />
-        <Dial title="Side view" label={`Side view, model tilted ${Math.round(elevation)} degrees`} w={p[0]} h={p[1]} angle={elevation} />
+        <Dial title="Top view" label={`Top view, wind arriving from azimuth ${Math.round(azimuth)} degrees`} w={p[0]} h={p[2]} angle={azimuth} />
+        <Dial title="Side view" label={`Side view, wind arriving from elevation ${Math.round(elevation)} degrees`} w={p[0]} h={p[1]} angle={elevation} />
       </div>
       <figcaption className="hint">
-        Model turned {Math.round(azimuth)} degrees, tilted {Math.round(elevation)} degrees
+        Wind arriving from azimuth {Math.round(azimuth)} degrees, elevation {Math.round(elevation)} degrees
       </figcaption>
     </figure>
   )

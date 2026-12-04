@@ -2,7 +2,10 @@ import { WAKE_DEFICIT, velocityAt, wakeFactor, type Obstacle, type Vec3 } from '
 import { flowSamplerFor } from './flowProtocol'
 import { flowStress, stressColorLinear } from './stress'
 import { traceStreamline } from './streamTracer'
-import { SECTION } from './tunnel'
+import { clipLineToSphere } from './sphereClip'
+import { SOLVER_BOX } from './sphereDomain'
+import { toModelFrame } from './windFrame'
+import { SPHERE_RADIUS } from './windOrigin'
 import type { SolvedFlow } from './useFlowField'
 
 // Line segments for the scene: start and end point of each segment, 3 floats each, and a matching linear colour per end.
@@ -17,10 +20,7 @@ export function lineBrightness(stress: number): number {
 
 const STEP = 0.1
 const MAX_STEPS = 600
-const BOUNDS = {
-  min: [-SECTION.L / 2, 0, -SECTION.W / 2] as Vec3,
-  max: [SECTION.L / 2, SECTION.H, SECTION.W / 2] as Vec3,
-}
+const BOUNDS = SOLVER_BOX
 
 type Path = { points: Float32Array; stress: Float32Array; count: number }
 
@@ -32,7 +32,15 @@ function stressAt(speedRatio: number, x: number, y: number, z: number, obstacle:
   return flowStress(speedRatio, wakeFactor(scratch, obstacle) * WAKE_DEFICIT)
 }
 
-function pack(paths: Path[]): LineBuffers {
+// Lines are traced in the wind frame; each is cut to the sphere room (its stress follows its points), turned back
+// into the model frame, and packed as segments.
+function pack(wind: Path[], rotation: number[]): LineBuffers {
+  const paths: Path[] = []
+  for (const w of wind) {
+    const clipped = clipLineToSphere(w.points, w.stress, w.count, SPHERE_RADIUS)
+    if (clipped.count < 2) continue
+    paths.push({ points: toModelFrame(clipped.points, rotation), stress: clipped.values, count: clipped.count })
+  }
   let segments = 0
   for (const p of paths) segments += Math.max(0, p.count - 1)
   const positions = new Float32Array(segments * 6)
@@ -72,12 +80,12 @@ export function numericLines(field: SolvedFlow, seeds: Vec3[]): LineBuffers {
     }
     paths.push({ points: line.points, stress, count: line.count })
   }
-  return pack(paths)
+  return pack(paths, field.rotation)
 }
 
-// The first-draft flow: potential flow around an ellipsoid fitted to the bounding box. Used with no model (straight
+// The first-draft flow: potential flow around an ellipsoid fitted to the bounding box (in the wind frame). Used with no model (straight
 // lines) and when the real solve fails.
-export function analyticLines(obstacle: Obstacle, seeds: Vec3[]): LineBuffers {
+export function analyticLines(obstacle: Obstacle, seeds: Vec3[], rotation: number[]): LineBuffers {
   const scratch: Vec3 = [0, 0, 0]
   const v: Vec3 = [0, 0, 0]
   const paths: Path[] = []
@@ -120,7 +128,7 @@ export function analyticLines(obstacle: Obstacle, seeds: Vec3[]): LineBuffers {
       const nx = x + v[0] * STEP
       const ny = y + v[1] * STEP
       const nz = z + v[2] * STEP
-      if (!Number.isFinite(nx + ny + nz) || ny < 0.02 || ny > BOUNDS.max[1] - 0.02) break
+      if (!Number.isFinite(nx + ny + nz) || Math.abs(ny) > BOUNDS.max[1] || Math.abs(nz) > BOUNDS.max[2]) break
       x = nx
       y = ny
       z = nz
@@ -128,5 +136,5 @@ export function analyticLines(obstacle: Obstacle, seeds: Vec3[]): LineBuffers {
     }
     paths.push({ points, stress, count })
   }
-  return pack(paths)
+  return pack(paths, rotation)
 }

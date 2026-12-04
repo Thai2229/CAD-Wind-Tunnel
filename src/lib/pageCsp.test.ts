@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildPageCsp } from './pageCsp'
+import { MODEL_BUCKET_ORIGINS, buildPageCsp } from './pageCsp'
 
 const CF = 'https://challenges.cloudflare.com'
+const BUCKETS = ['https://cad-wind-tunnel-prod.s3.us-east-2.amazonaws.com', 'https://cad-wind-tunnel-staging.s3.us-east-2.amazonaws.com']
 
 function parse(csp: string): Map<string, string[]> {
   const out = new Map<string, string[]>()
@@ -13,6 +14,12 @@ function parse(csp: string): Map<string, string[]> {
   return out
 }
 
+describe('MODEL_BUCKET_ORIGINS', () => {
+  it('is exactly the two bucket origins', () => {
+    expect([...MODEL_BUCKET_ORIGINS]).toEqual(BUCKETS)
+  })
+})
+
 describe('buildPageCsp', () => {
   it('has exactly the expected directives and sources', () => {
     const csp = buildPageCsp()
@@ -23,7 +30,7 @@ describe('buildPageCsp', () => {
       'frame-src': [CF],
       'img-src': ["'self'", 'data:', 'blob:'],
       'style-src': ["'self'", "'unsafe-inline'"],
-      'connect-src': ["'self'", 'data:', 'blob:'],
+      'connect-src': ["'self'", 'data:', 'blob:', ...BUCKETS],
       'worker-src': ["'self'", 'blob:'],
       'base-uri': ["'none'"],
       'form-action': ["'none'"],
@@ -42,11 +49,18 @@ describe('buildPageCsp', () => {
     const d = parse(csp)
     expect(d.get('frame-src')).toEqual([CF])
   })
-  it('has no external host in connect-src', () => {
+  it('allows only the two exact bucket hosts as external hosts in connect-src', () => {
     const csp = buildPageCsp()
     const d = parse(csp)
-    expect(d.get('connect-src')!.every((s) => ["'self'", 'data:', 'blob:'].includes(s))).toBe(true)
-    expect(d.get('connect-src')!.some((s) => s.includes('://'))).toBe(false)
+    expect(d.get('connect-src')!.filter((s) => s.includes('://'))).toEqual(BUCKETS)
+  })
+  it('lets the buckets into connect-src only', () => {
+    const d = parse(buildPageCsp())
+    for (const [name, tokens] of d) {
+      if (name !== 'connect-src') {
+        expect(tokens.some((s) => s.includes('amazonaws'))).toBe(false)
+      }
+    }
   })
   it('has no wildcards, newlines or empty directives', () => {
     const csp = buildPageCsp()

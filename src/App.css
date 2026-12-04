@@ -9,6 +9,12 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #18222d 0%, #0d1319 55%, #070a0e 100%);
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
 }
 
 .viewport canvas {
@@ -24,6 +30,50 @@
   font-variant-numeric: tabular-nums;
 }
 
+
+/* where the wind comes from, over the view */
+.wind-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  right: 12px;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  pointer-events: none;
+}
+
+.wind-chip-main {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgb(9 12 16 / 0.78);
+  color: var(--text);
+  font: 12px var(--mono);
+}
+
+.wind-chip-hint {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(9 12 16 / 0.78);
+  color: var(--muted);
+  font-size: 12px;
+  animation: wind-hint-fade 1.2s ease 9s forwards;
+}
+
+@keyframes wind-hint-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wind-chip-hint {
+    animation-duration: 0.01s;
+  }
+}
 
 /* viewport overlays */
 .overlay {
@@ -524,4 +574,64 @@ input[aria-invalid='true'] {
 
 .group .legend + .legend {
   margin-top: 14px;
+}
+
+/* my models */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.models-count {
+  margin-bottom: 8px;
+}
+
+.models-btn,
+.models-unit {
+  min-height: 44px;
+}
+
+.models-unit {
+  width: auto;
+}
+
+.models-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.models-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.models-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.models-meta {
+  margin: 2px 0 8px;
+}
+
+.models-actions,
+.models-rename {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.models-rename input {
+  flex: 1 1 100%;
+  min-height: 44px;
+}
+
+.models-danger {
+  border-color: var(--danger);
 }

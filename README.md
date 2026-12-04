@@ -1,8 +1,8 @@
 # CAD Wind Tunnel
 
-Upload a 3D model and watch it sit in a virtual wind tunnel: streamlines flow around its real shape and are colored by how much the model disturbs the air, the surface is colored by pressure, and a control panel shows frontal area, dynamic pressure and estimated drag.
+Upload a 3D model and watch it sit at the centre of a virtual wind sphere: streamlines flow around its real shape and are colored by how much the model disturbs the air, the surface is colored by pressure, and a control panel shows frontal area, dynamic pressure and estimated drag.
 
-Everything runs in the browser. The file is read locally and never uploaded, and nothing is saved.
+Everything runs in the browser. The file is read locally. Nothing is uploaded or saved unless you sign in and press Save; dropping a file never sends it anywhere.
 
 ## Supported files
 
@@ -14,7 +14,7 @@ Parsing runs in a background worker, so a heavy file cannot freeze the page, and
 
 ## About the physics
 
-This is a visualization, not CFD. The streamlines come from a numerical potential-flow solution around the real shape: the model is turned into a voxel grid of the whole test section and the flow is solved on it in a background worker, so the air goes around the model and is squeezed between it and the tunnel walls. If that solve fails, an ellipsoid fitted to the model's bounding box is used instead. The surface pressure comes from each face's angle to the wind. The wind can come from any azimuth (a full 360 degrees) and elevation (-90 to 90 degrees). As in a real tunnel, the wind stays fixed and the model turns on its turntable and mount (the displayed model is scaled so it clears the glass at every angle, which makes elongated models look smaller than before, while all readouts still use the real size), so frontal area, the pressure map and the flow all follow the angle. It responds to size and angle and gives a feel for where air speeds up and where it piles up. Faces turned more than about 90 degrees from the wind switch to a constant suction pressure, like separated flow, and the streamline colour behind the model is raised by a simple wake estimate. That is a visual approximation: there is no real turbulence and no true wake, nothing captures high-angle effects such as stall or vortex shedding, and the drag number still depends on the Cd you enter. See [docs/PLAN.md](docs/PLAN.md) for how real solvers fit in later.
+This is a visualization, not CFD. The model sits still at the centre of a sphere. Click or tap any point on the sphere (or use the azimuth and elevation sliders and the presets) to choose where the wind comes from; drag to look around without changing the wind. The streamlines come from a numerical potential-flow solution around the real shape: the model is turned into the frame where the wind blows along +x, voxelized on a grid covering the sphere plus some run-up, and solved in a background worker, so the air goes around the model. The lines are cut to the sphere and turned back into the model's frame. If that solve fails, an ellipsoid fitted to the model's bounding box is used instead. The surface pressure comes from each face's angle to the wind. The wind can come from any point on the sphere (azimuth 360 degrees, elevation -90 to 90 degrees); frontal area, the pressure map and the flow all follow it. The displayed model is scaled so its half diagonal is the same for every file, while all readouts still use the real size. Faces turned more than about 90 degrees from the wind switch to a constant suction pressure, like separated flow, and the streamline colour behind the model is raised by a simple wake estimate. That is a visual approximation: there is no real turbulence and no true wake, nothing captures high-angle effects such as stall or vortex shedding, and the drag number still depends on the Cd you enter. See [docs/PLAN.md](docs/PLAN.md) for how real solvers fit in later.
 
 ## Run it
 
@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Optional accounts (email sign-up with a 6 digit code, sign-in, password reset and Google) show up only when the server reports they are set up (`GET /api/auth-config`). On a static deploy, or with `npm run dev` and no `.env.auth.local`, there is no account section and the tunnel works exactly the same. See `.env.example` and `docs/ACCOUNTS.md`.
+Optional accounts (email sign-up with a 6 digit code, sign-in, password reset and Google) show up only when the server reports they are set up (`GET /api/auth-config`). On a static deploy, or with `npm run dev` and no `.env.auth.local`, there is no account section and the app works exactly the same. See `.env.example` and `docs/ACCOUNTS.md`.
 
 Other scripts: `npm test` (vitest), `npm run lint` (oxlint), `npm run build`, `npm run preview`.
 
