@@ -17,8 +17,9 @@ export function slotsLabel(models: SavedModel[]): string {
   return `${models.length} of ${MAX_SAVED_MODELS} saved`
 }
 
-// models is null while signed out (or before the list has loaded)
-export function canSave(models: SavedModel[] | null, file: File | null): { ok: true } | { ok: false; message: string } {
+// models is null while signed out (or before the list has loaded); loadFailed tells a failed load from signed out
+export function canSave(models: SavedModel[] | null, file: File | null, loadFailed = false): { ok: true } | { ok: false; message: string } {
+  if (models === null && loadFailed) return { ok: false, message: 'Your saved models could not be loaded.' }
   if (models === null) return { ok: false, message: 'Sign in to save models.' }
   if (file === null) return { ok: false, message: 'Load a model to save it.' }
   if (models.length >= MAX_SAVED_MODELS) {

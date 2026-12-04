@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { LengthUnit } from '../lib/aero'
 import { cx } from '../lib/cx'
 import { createModelsClient } from '../lib/modelsClient'
@@ -27,6 +27,24 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [confirming, setConfirming] = useState<string | null>(null)
+  // id of the element to focus once the inline UI has closed and nothing is busy; the list heading if it is gone
+  const focusNext = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (busy || focusNext.current === null) return
+    const el = document.getElementById(focusNext.current) ?? document.getElementById('my-models-title')
+    focusNext.current = null
+    el?.focus()
+  }, [busy, renaming, confirming, models])
+
+  const closeRename = (id: string) => {
+    focusNext.current = `rename-btn-${id}`
+    setRenaming(null)
+  }
+  const closeConfirm = (id: string) => {
+    focusNext.current = `delete-btn-${id}`
+    setConfirming(null)
+  }
 
   const refresh = async () => {
     const r = await client.list()
@@ -76,6 +94,7 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
 
   const submitRename = (e: FormEvent, model: SavedModel) => {
     e.preventDefault()
+    if (busy) return
     const name = validateName(draft)
     if (!name.ok) {
       setNote({ text: name.message, error: true })
@@ -85,7 +104,7 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
       const r = await client.rename(model.id, name.name)
       if (r.ok) {
         replace(r.model)
-        setRenaming(null)
+        closeRename(model.id)
       } else setNote({ text: r.message, error: true })
     })
   }
@@ -100,30 +119,36 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
   const remove = (model: SavedModel) =>
     run(async () => {
       const r = await client.remove(model.id)
-      setConfirming(null)
       if (r.ok) setNote({ text: `Deleted ${model.name}.`, error: false })
       else setNote({ text: r.message, error: true })
       await refresh()
+      closeConfirm(model.id)
     })
 
-  const can = canSave(models, file)
+  const loadFailed = models === null && note !== null
+  const can = canSave(models, file, loadFailed)
   const rows = sortModels(models ?? [])
 
   return (
     <section className="group" aria-labelledby="my-models-title">
-      <h2 id="my-models-title">My models</h2>
+      <h2 id="my-models-title" tabIndex={-1}>
+        My models
+      </h2>
       {models && <p className="muted models-count">{slotsLabel(models)}</p>}
       <button type="button" className="btn btn-primary btn-wide models-btn" onClick={() => void save()} disabled={busy || !can.ok}>
         Save current model
       </button>
-      {!can.ok && models && <p className="hint">{can.message}</p>}
-      <div aria-live="polite">
-        {note && (
-          <p className={cx('notice', note.error && 'form-error')} role={note.error ? 'alert' : 'status'}>
-            {note.text}
-          </p>
-        )}
-      </div>
+      {!can.ok && (models || loadFailed) && <p className="hint">{can.message}</p>}
+      {note && (
+        <p className={cx('notice', note.error && 'form-error')} role={note.error ? 'alert' : 'status'}>
+          {note.text}
+        </p>
+      )}
+      {loadFailed && (
+        <button type="button" className="btn models-btn" onClick={() => void run(refresh)} disabled={busy}>
+          Try again
+        </button>
+      )}
       {models === null && !note && <p className="muted">Loading your models...</p>}
       {models && models.length === 0 && <p className="muted">Nothing saved yet.</p>}
       {rows.length > 0 && (
@@ -144,13 +169,13 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
                       autoFocus
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Escape') setRenaming(null)
+                        if (e.key === 'Escape') closeRename(m.id)
                       }}
                     />
                     <button type="submit" className="btn models-btn" disabled={busy}>
                       Save name
                     </button>
-                    <button type="button" className="btn models-btn" onClick={() => setRenaming(null)}>
+                    <button type="button" className="btn models-btn" onClick={() => closeRename(m.id)}>
                       Cancel
                     </button>
                   </form>
@@ -161,10 +186,10 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
                 </p>
                 {confirming === m.id && (
                   <div className="models-actions" role="group" aria-label={`Delete ${m.name}?`}>
-                    <button type="button" className="btn models-btn models-danger" onClick={() => void remove(m)} disabled={busy}>
+                    <button type="button" id={`delete-confirm-${m.id}`} className="btn models-btn models-danger" onClick={() => void remove(m)} disabled={busy}>
                       Delete {m.name}
                     </button>
-                    <button type="button" className="btn models-btn" onClick={() => setConfirming(null)}>
+                    <button type="button" className="btn models-btn" onClick={() => closeConfirm(m.id)}>
                       Keep it
                     </button>
                   </div>
@@ -179,8 +204,10 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
                         <button
                           type="button"
                           className="btn models-btn"
+                          id={`rename-btn-${m.id}`}
                           aria-label={`Rename ${m.name}`}
                           onClick={() => {
+                            setConfirming(null)
                             setRenaming(m.id)
                             setDraft(m.name)
                           }}
@@ -203,7 +230,18 @@ export function MyModels({ file, unit, onOpen }: { file: File | null; unit: Leng
                         </select>
                       </>
                     )}
-                    <button type="button" className="btn models-btn" aria-label={`Delete ${m.name}`} onClick={() => setConfirming(m.id)} disabled={busy}>
+                    <button
+                      type="button"
+                      id={`delete-btn-${m.id}`}
+                      className="btn models-btn"
+                      aria-label={`Delete ${m.name}`}
+                      onClick={() => {
+                        setRenaming(null)
+                        focusNext.current = `delete-confirm-${m.id}`
+                        setConfirming(m.id)
+                      }}
+                      disabled={busy}
+                    >
                       Delete
                     </button>
                   </div>

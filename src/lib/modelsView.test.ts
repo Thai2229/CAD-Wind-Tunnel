@@ -47,6 +47,14 @@ describe('canSave', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.message.toLowerCase()).toContain('sign in')
   })
+  it('says the list could not be loaded when the load failed, not sign in', () => {
+    const r = canSave(null, loaded, true)
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.message.toLowerCase()).toContain('could not be loaded')
+      expect(r.message.toLowerCase()).not.toContain('sign in')
+    }
+  })
   it('disables when more than 5 rows somehow exist', () => {
     expect(canSave(many(7), loaded).ok).toBe(false)
   })

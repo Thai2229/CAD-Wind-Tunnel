@@ -240,10 +240,30 @@ describe('createModelsClient save', () => {
   })
 })
 
+describe('createModelsClient save upload url', () => {
+  it('refuses an upload url outside the bucket origins, sends nothing there and frees the row', async () => {
+    const evil = { ...upload, url: 'https://evil.example.com/' }
+    const { f, calls } = fakeFetch([json({ model: { ...row, status: 'pending' }, upload: evil }, 201), json({}, 200)])
+    const r = await createModelsClient({ fetch: f }).save(file(), { name: 'Wing', unit: 'mm' })
+    expect(r).toMatchObject({ ok: false, reason: 'failed' })
+    expect(calls.map((c) => c.url)).toEqual(['/api/models', '/api/models/m1'])
+    expect(calls[1]!.init?.method).toBe('DELETE')
+  })
+})
+
+describe('createModelsClient list rows', () => {
+  it('rejects a row with an unknown extension or a bad name', async () => {
+    for (const bad of [{ ...row, extension: '.exe' }, { ...row, name: 'a\nb' }]) {
+      const r = await createModelsClient({ fetch: fakeFetch([json({ models: [bad] })]).f }).list()
+      expect(r.ok).toBe(false)
+    }
+  })
+})
+
 describe('createModelsClient open', () => {
   // the server answers {url} only; name, unit and extension come from the list row
   const info = { url: 'https://cad-wind-tunnel-staging.s3.us-east-2.amazonaws.com/users/u/m1.stl?sig=abc' }
-  const saved = { ...row, unit: 'cm' } as SavedModel
+  const saved = { ...row, unit: 'cm', sizeBytes: 3 } as SavedModel
 
   it('gets the download link, fetches it without credentials and returns the blob with name, unit and extension', async () => {
     const { f, calls } = fakeFetch([json(info), new Response(new Uint8Array([1, 2, 3]), { status: 200 })])
@@ -272,6 +292,26 @@ describe('createModelsClient open', () => {
       const r = await createModelsClient({ fetch: f }).open(saved)
       expect(r).toMatchObject({ ok: false, reason: 'failed' })
     }
+  })
+  it('refuses a download link that is not https on a bucket origin and never fetches it', async () => {
+    const bad = [
+      'http://cad-wind-tunnel-staging.s3.us-east-2.amazonaws.com/x',
+      'https://evil.example.com/x',
+      'https://cad-wind-tunnel-staging.s3.us-east-2.amazonaws.com.evil.com/x',
+      'not a url',
+    ]
+    for (const url of bad) {
+      const { f, calls } = fakeFetch([json({ url })])
+      const r = await createModelsClient({ fetch: f }).open(saved)
+      expect(r).toMatchObject({ ok: false, reason: 'failed' })
+      expect(calls).toHaveLength(1)
+    }
+  })
+  it('rejects a download over 50 MB by Content-Length, or whose size differs from the row', async () => {
+    const big = new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-length': String(51 * 1024 * 1024) } })
+    expect(await createModelsClient({ fetch: fakeFetch([json(info), big]).f }).open(saved)).toMatchObject({ ok: false, reason: 'failed' })
+    const other = new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 })
+    expect(await createModelsClient({ fetch: fakeFetch([json(info), other]).f }).open(saved)).toMatchObject({ ok: false, reason: 'failed' })
   })
   it('url-encodes the id so it cannot change the path', async () => {
     const { f, calls } = fakeFetch([json({}, 404)])

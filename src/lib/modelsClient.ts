@@ -1,5 +1,6 @@
-import { validateUpload } from './validateUpload'
-import { UNITS, type SavedModel } from './modelsView'
+import { ACCEPTED_EXTENSIONS, MAX_FILE_BYTES, validateUpload } from './validateUpload'
+import { UNITS, validateName, type SavedModel } from './modelsView'
+import { MODEL_BUCKET_ORIGINS } from './pageCsp'
 import type { LengthUnit } from './aero'
 
 export type Reason = 'signed_out' | 'not_found' | 'limit' | 'too_large' | 'rate_limited' | 'unavailable' | 'failed'
@@ -30,6 +31,16 @@ function reasonFor(status: number, body: unknown): Reason {
   return 'failed'
 }
 
+// A signed link is only followed when it is https and on one of our two buckets.
+function isBucketUrl(url: string): boolean {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && MODEL_BUCKET_ORIGINS.includes(u.origin)
+  } catch {
+    return false
+  }
+}
+
 function isModel(v: unknown): v is SavedModel {
   const m = v as Record<string, unknown> | null
   return (
@@ -37,7 +48,9 @@ function isModel(v: unknown): v is SavedModel {
     m !== null &&
     typeof m.id === 'string' &&
     typeof m.name === 'string' &&
+    validateName(m.name).ok &&
     typeof m.extension === 'string' &&
+    ACCEPTED_EXTENSIONS.includes(m.extension) &&
     typeof m.sizeBytes === 'number' &&
     UNITS.includes(m.unit as LengthUnit) &&
     ['pending', 'ready', 'failed'].includes(m.status as string) &&
@@ -122,14 +135,17 @@ export function createModelsClient(deps: { fetch?: typeof fetch } = {}) {
       const upload = body.upload
       // the row would hold a slot, so any failure after this point gives it back
       let failure: Fail | null = null
-      try {
-        const form = new FormData()
-        for (const key of Object.keys(upload.fields)) form.append(key, upload.fields[key]!)
-        form.append('file', file)
-        const sent = await doFetch(upload.url, { method: 'POST', body: form, credentials: 'omit' })
-        if (!sent.ok) failure = fail('failed', 'The upload did not go through. Please try again.')
-      } catch {
-        failure = fail('failed', 'The upload did not go through. Please try again.')
+      if (!isBucketUrl(upload.url)) failure = fail('failed')
+      if (failure === null) {
+        try {
+          const form = new FormData()
+          for (const key of Object.keys(upload.fields)) form.append(key, upload.fields[key]!)
+          form.append('file', file)
+          const sent = await doFetch(upload.url, { method: 'POST', body: form, credentials: 'omit' })
+          if (!sent.ok) failure = fail('failed', 'The upload did not go through. Please try again.')
+        } catch {
+          failure = fail('failed', 'The upload did not go through. Please try again.')
+        }
       }
       if (failure === null) {
         const done = await oneModel(path(id) + '/complete', { method: 'POST' })
@@ -145,11 +161,17 @@ export function createModelsClient(deps: { fetch?: typeof fetch } = {}) {
       const r = await call(path(model.id) + '/file')
       if (!r.ok) return r
       const url = (r.body as { url?: unknown } | null)?.url
-      if (typeof url !== 'string') return fail('failed')
+      if (typeof url !== 'string' || !isBucketUrl(url)) return fail('failed')
       try {
         const res = await doFetch(url, { credentials: 'omit' })
-        if (!res.ok) return fail('failed', 'The file could not be downloaded. Please try again.')
-        return { ok: true, blob: await res.blob(), name: model.name, unit: model.unit, extension: model.extension }
+        if (!res.ok || Number(res.headers.get('content-length')) > MAX_FILE_BYTES) {
+          return fail('failed', 'The file could not be downloaded. Please try again.')
+        }
+        const blob = await res.blob()
+        if (blob.size > MAX_FILE_BYTES || blob.size !== model.sizeBytes) {
+          return fail('failed', 'The file could not be downloaded. Please try again.')
+        }
+        return { ok: true, blob, name: model.name, unit: model.unit, extension: model.extension }
       } catch {
         return fail('failed', 'The file could not be downloaded. Please try again.')
       }
