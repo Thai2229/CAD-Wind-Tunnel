@@ -31,3 +31,11 @@ export function flowStatusText(state: FlowState): string {
   if (state === 'failed') return 'Could not compute airflow around this shape.'
   return ''
 }
+
+// How long to wait before solving after the wind changed: a slider drag fires many changes, so wait for it to settle;
+// a click or a preset is one change, so solve at once.
+export const FLOW_DEBOUNCE_MS = 250
+export function flowDelay(discrete: boolean): number {
+  if (discrete) return 0
+  return FLOW_DEBOUNCE_MS
+}

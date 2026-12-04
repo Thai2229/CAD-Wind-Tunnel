@@ -25,8 +25,8 @@ const POS_Z = 32
 const MAX_SPEED_RATIO = 3
 const CHECK_EVERY = 5
 
-// Potential flow (laplace of phi = 0) through the tunnel around a solid body, by red-black SOR on a cell-centred grid.
-// phi is fixed at the two x ends (a uniform stream there) and has zero normal gradient on the tunnel walls and on
+// Potential flow (laplace of phi = 0) through the solver box around a solid body, by red-black SOR on a cell-centred grid.
+// phi is fixed at the two x ends (a uniform stream there) and has zero normal gradient on the solver box walls and on
 // every solid face. The velocity is the gradient of phi, clamped to 3 times the freestream.
 export function solvePotentialFlow(grid: VoxelGrid, solid: Uint8Array, options: PotentialOptions = {}): PotentialResult {
   const U = options.freestream ?? 1
@@ -94,7 +94,7 @@ export function solvePotentialFlow(grid: VoxelGrid, solid: Uint8Array, options: 
     }
   }
 
-  // start from the undisturbed stream, so an empty tunnel is already solved
+  // start from the undisturbed stream, so an empty box is already solved
   const phi = new Float64Array(total)
   for (let k = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
