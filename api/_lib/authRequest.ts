@@ -9,8 +9,8 @@ function bad(): Response {
   return Response.json({ error: 'Bad request' }, { status: 400 })
 }
 
-// Reads at most MAX_BODY_BYTES; null means the body is bigger, whatever its content-length says.
-async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<Uint8Array | null> {
+// Reads at most max bytes; null means the body is bigger, whatever its content-length says.
+export async function readCapped(body: ReadableStream<Uint8Array> | null, max = MAX_BODY_BYTES): Promise<Uint8Array | null> {
   if (body === null) {
     return new Uint8Array(0)
   }
@@ -23,7 +23,7 @@ async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<Uint
       break
     }
     total += value.length
-    if (total > MAX_BODY_BYTES) {
+    if (total > max) {
       await reader.cancel()
       return null
     }
