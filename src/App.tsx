@@ -58,7 +58,9 @@ export default function App() {
     }
   }, [])
 
-  const handleFiles = async (files: ArrayLike<File>) => {
+  // the file behind the loaded model, so Save can send it
+  const [sourceFile, setSourceFile] = useState<File | null>(null)
+  const handleFiles = async (files: ArrayLike<File>, savedUnit?: LengthUnit) => {
     const result = validateUpload(files)
     if (!result.ok) {
       setError(result.error)
@@ -76,7 +78,10 @@ export default function App() {
       const loaded = await loadModel(result.file, result.extension, { signal: controller.signal })
       if (id !== requestId.current) return
       setModel(loaded)
-      setUnit(suggestedUnit(result.extension))
+      setSourceFile(result.file)
+      let nextUnit = suggestedUnit(result.extension)
+      if (savedUnit) nextUnit = savedUnit
+      setUnit(nextUnit)
     } catch (e) {
       if (id !== requestId.current || (e instanceof DOMException && e.name === 'AbortError')) return
       let message = 'Could not read this file.'
@@ -129,7 +134,7 @@ export default function App() {
     account = (
       <AccountBoundary>
         <Suspense fallback={null}>
-          <AccountPanel config={authConfig} />
+          <AccountPanel config={authConfig} file={sourceFile} unit={unit} onOpen={(f, u) => void handleFiles([f], u)} />
         </Suspense>
       </AccountBoundary>
     )
@@ -194,6 +199,7 @@ export default function App() {
           abort.current?.abort()
           setLoading(false)
           setModel(null)
+          setSourceFile(null)
           setError(null)
         }}
         onBrowse={() => input.current?.click()}
