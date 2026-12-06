@@ -19,9 +19,16 @@ describe('modelsSegments', () => {
   it('reads the rewritten form', () => {
     expect(modelsSegments(`${O}/api/models?__p=${ID}`)).toEqual([ID])
     expect(modelsSegments(`${O}/api/models?__p=${ID}%2Ffile`)).toEqual([ID, 'file'])
+    // Seen on Vercel: the original path is kept and the rewrite adds __p on top of it.
+    expect(modelsSegments(`${O}/api/models/${ID}/file?__p=${ID}%2Ffile`)).toEqual([ID, 'file'])
+    expect(modelsSegments(`${O}/api/models/${ID}?__p=${ID}`)).toEqual([ID])
+    expect(modelsSegments(`${O}/api/models/${ID}/complete?__p=${ID}/complete`)).toEqual([ID, 'complete'])
   })
   it.each([
     '/api/models?__p=a&__p=b',
+    '/api/models/abc?__p=other',
+    '/api/models/abc/file?__p=abc',
+    '/api/models/abc?__p=abc%2Ffile',
     '/api/models?__p=..%2Fauth',
     '/api/models?__p=a%2F%2Fb',
     '/api/models?__p=a%252Fb',
