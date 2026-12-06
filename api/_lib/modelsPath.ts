@@ -15,10 +15,15 @@ export function modelsSegments(rawUrl: string): string[] | null {
   }
   rest = rest.slice('/api/models'.length)
   const rewritten = url.searchParams.getAll('__p')
-  if (rewritten.length > 1 || (rewritten.length === 1 && rest.replace('/', '') !== '')) {
+  if (rewritten.length > 1) {
     return null
   }
-  if (rewritten.length === 1) {
+  // Vercel may keep the original path and add __p on top of it. Then both must say the same thing.
+  if (rewritten.length === 1 && rest.replace('/', '') !== '') {
+    if ('/' + rewritten[0] !== rest) {
+      return null
+    }
+  } else if (rewritten.length === 1) {
     rest = '/' + rewritten[0]
   }
   if (rest === '' || rest === '/') {
